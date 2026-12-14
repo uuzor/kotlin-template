@@ -301,10 +301,13 @@ fun SplitDecimalPrice(
             }
         }
     }
-    Text(
+    // Autosizing so prices never wrap mid-number on narrow screens.
+    AutosizeText(
         text = annotated,
         style = style.copy(fontFeatureSettings = "tnum"),
+        color = integerColor,
         modifier = modifier,
+        maxLines = 1,
     )
 }
 
@@ -323,6 +326,8 @@ fun ChangeIndicatorText(
         text = text,
         style = style.copy(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Medium),
         color = color,
+        maxLines = 1,
+        softWrap = false,
     )
 }
 
