@@ -51,6 +51,7 @@ enum class MarketFilter {
     TOP_GAINERS,
     TOP_LOSERS,
     ALL,
+    RWA,
 }
 
 enum class Timeframe(val label: String) {

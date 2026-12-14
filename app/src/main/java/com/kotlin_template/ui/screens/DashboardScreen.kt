@@ -681,10 +681,11 @@ fun MarketFilterStrip(
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
     val filters = listOf(
-        MarketFilter.WATCHLISTS to stringResource(R.string.filter_watchlists),
-        MarketFilter.TOP_GAINERS to stringResource(R.string.filter_top_gainers),
-        MarketFilter.TOP_LOSERS to stringResource(R.string.filter_top_losers),
-        MarketFilter.ALL to stringResource(R.string.filter_all),
+        MarketFilter.ALL to "All",
+        MarketFilter.WATCHLISTS to "Watchlist",
+        MarketFilter.TOP_GAINERS to "Gainers",
+        MarketFilter.TOP_LOSERS to "Losers",
+        MarketFilter.RWA to "RWA",
     )
     LazyRow(
         modifier = modifier,
@@ -793,5 +794,6 @@ fun filterTokens(tokens: List<TokenMarketInfo>, filter: MarketFilter): List<Toke
         MarketFilter.TOP_GAINERS -> tokens.sortedByDescending { it.change24hPct }
         MarketFilter.TOP_LOSERS -> tokens.sortedBy { it.change24hPct }
         MarketFilter.ALL -> tokens
+        MarketFilter.RWA -> emptyList()
     }
 }

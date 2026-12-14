@@ -715,6 +715,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadAlertsForAddress(
+        address: String,
+        symbol: String? = null,
+        onResult: (List<TailBriefAlertRule>?, String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                backend.fetchBackendAlerts().filter { rule ->
+                    rule.address.equals(address, ignoreCase = true) ||
+                        (!symbol.isNullOrBlank() &&
+                            rule.symbol.equals(symbol, ignoreCase = true))
+                }
+            }
+            result.onSuccess { onResult(it, null) }
+                .onFailure { onResult(null, it.message ?: "Couldn't load alerts") }
+        }
+    }
+
+    fun createTokenAlert(
+        address: String,
+        type: String,
+        threshold: Double?,
+        symbol: String,
+        name: String,
+        onResult: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val created = runCatching {
+                backend.createBackendAlert(address, type, threshold, symbol, name)
+            }.getOrNull()
+            if (created != null) {
+                refreshBackendAlerts()
+                onResult(true, "Alert created for $symbol")
+            } else {
+                onResult(false, "Couldn't create alert — try again")
+            }
+        }
+    }
+
+    fun deleteTokenAlert(
+        alertId: String,
+        onResult: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val ok = runCatching { backend.deleteBackendAlert(alertId) }.getOrDefault(false)
+            if (ok) {
+                _uiState.update { state ->
+                    state.copy(backendAlerts = state.backendAlerts.filter { it.id != alertId })
+                }
+                onResult(true, "Alert deleted")
+            } else {
+                onResult(false, "Couldn't delete alert — try again")
+            }
+        }
+    }
+
     fun buildWidgetSnapshot(): CrypinWidgetSnapshot {
         val state = _uiState.value
         val sol = state.tokens.firstOrNull { it.id == "solana" } ?: state.tokens.first()

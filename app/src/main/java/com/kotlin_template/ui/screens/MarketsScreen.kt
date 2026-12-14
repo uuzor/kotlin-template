@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,17 +70,23 @@ import com.kotlin_template.R
 import com.kotlin_template.WalletUiState
 import com.kotlin_template.model.MarketFilter
 import com.kotlin_template.model.TokenMarketInfo
+import com.kotlin_template.data.TailBriefAlertRule
+import com.kotlin_template.ui.components.AlertRuleSheet
+import com.kotlin_template.ui.components.AppIcon
+import com.kotlin_template.ui.components.AutosizePriceText
 import com.kotlin_template.ui.components.ChangeIndicatorText
 import com.kotlin_template.ui.components.DataAttributionFooter
-import com.kotlin_template.ui.components.SplitDecimalPrice
+import com.kotlin_template.ui.components.EmptyState
+import com.kotlin_template.ui.components.SpreadBadge
 import com.kotlin_template.ui.components.TokenBadge
+import com.kotlin_template.ui.components.formatUsd
 import com.kotlin_template.ui.theme.CrypinTheme
 import com.kotlin_template.ui.theme.EmeraldAccent
 import com.kotlin_template.ui.theme.EmeraldGlowDeep
 import com.kotlin_template.ui.theme.EmeraldGlowMid
 import com.kotlin_template.ui.theme.ObsidianCard
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MarketsScreen(
     state: WalletUiState,
@@ -92,7 +102,18 @@ fun MarketsScreen(
     onVoiceAsk: () -> Unit,
     onInspectClipboard: (String) -> Unit,
     onDismissClipboard: () -> Unit,
+    onLoadAlerts: (String, String?, (List<TailBriefAlertRule>?, String?) -> Unit) -> Unit =
+        { _, _, cb -> cb(emptyList(), null) },
+    onCreateAlert: (String, String, Double?, String, String, (Boolean, String) -> Unit) -> Unit =
+        { _, _, _, _, _, cb -> cb(false, "Alerts unavailable") },
+    onDeleteAlert: (String, (Boolean, String) -> Unit) -> Unit =
+        { _, cb -> cb(false, "Alerts unavailable") },
+    onArmRwaAlert: (String) -> Unit = {},
 ) {
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var rwaAlertTarget by remember { mutableStateOf<com.kotlin_template.model.RwaDivergenceItem?>(null) }
     val listState = rememberLazyListState()
     val query = state.marketSearchQuery.trim()
     val watchlistCards = state.tokens.filter { it.isWatchlisted }
@@ -121,6 +142,7 @@ fun MarketsScreen(
                 MarketFilter.WATCHLISTS -> state.tokens
                 MarketFilter.TOP_GAINERS -> state.tokens.sortedByDescending { it.change24hPct }
                 MarketFilter.TOP_LOSERS -> state.tokens.sortedBy { it.change24hPct }
+                MarketFilter.RWA -> state.tokens
             }
         }
     }
@@ -154,53 +176,63 @@ fun MarketsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("markets_screen"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(
+                start = dimens.screenHorizontalPadding,
+                end = dimens.screenHorizontalPadding,
+                top = spacing.sm,
+                bottom = dimens.mainBottomContentPadding + navBottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
+                        .heightIn(max = CrypinTheme.dimens.headerHeight),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.sm),
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text(
                             text = stringResource(R.string.markets_title),
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
                             text = stringResource(R.string.markets_live_count, state.tokens.size),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MarketsHeaderActionIcon(
-                            icon = Icons.Rounded.Shield,
-                            contentDescription = "Safety Audit",
-                            active = false,
-                            onClick = onOpenSafetyCheck,
-                            testTag = "markets_audit_icon_button",
-                        )
-                        MarketsHeaderActionIcon(
-                            icon = Icons.Rounded.QrCodeScanner,
-                            contentDescription = "Scan QR",
-                            active = false,
-                            onClick = onOpenQrScanner,
-                            testTag = "markets_scan_icon_button",
-                        )
-                        MarketsHeaderActionIcon(
-                            icon = Icons.Rounded.Search,
-                            contentDescription = "Search Markets",
-                            active = searchExpanded || query.isNotEmpty(),
+                        AppIcon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search markets",
+                            containerSize = CrypinTheme.iconSizes.containerMedium,
+                            backgroundColor = if (searchExpanded || query.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            tint = if (searchExpanded || query.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
                             onClick = {
                                 if (searchExpanded) {
                                     searchExpanded = false
@@ -213,23 +245,24 @@ fun MarketsScreen(
                             },
                             testTag = "markets_search_icon_button",
                         )
-                        MarketsHeaderActionIcon(
-                            icon = Icons.Rounded.Mic,
-                            contentDescription = "Ask Voice",
-                            active = false,
+                        AppIcon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Ask voice assistant",
+                            containerSize = CrypinTheme.iconSizes.containerMedium,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
                             onClick = onVoiceAsk,
                             testTag = "markets_voice_icon_button",
                         )
                     }
                 }
             }
-
             item {
                 AnimatedVisibility(visible = searchExpanded) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -293,7 +326,8 @@ fun MarketsScreen(
                                     val next = when (state.selectedMarketFilter) {
                                         MarketFilter.WATCHLISTS -> MarketFilter.TOP_GAINERS
                                         MarketFilter.TOP_GAINERS -> MarketFilter.TOP_LOSERS
-                                        MarketFilter.TOP_LOSERS -> MarketFilter.ALL
+                                        MarketFilter.TOP_LOSERS -> MarketFilter.RWA
+                                        MarketFilter.RWA -> MarketFilter.ALL
                                         MarketFilter.ALL -> MarketFilter.WATCHLISTS
                                     }
                                     onSelectFilter(next)
@@ -321,23 +355,29 @@ fun MarketsScreen(
                 }
             }
 
-        item {
-            MarketFilterStrip(
-                selected = state.selectedMarketFilter,
-                onSelect = onSelectFilter,
+        stickyHeader {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
-            )
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+                    .padding(vertical = spacing.xs),
+                contentAlignment = Alignment.Center,
+            ) {
+                MarketFilterStrip(
+                    selected = state.selectedMarketFilter,
+                    onSelect = onSelectFilter,
+                    modifier = Modifier.widthIn(max = dimens.contentMaxWidth),
+                )
+            }
         }
 
-        if (query.isEmpty() && watchlistCards.isNotEmpty()) {
+        if (query.isEmpty() && watchlistCards.isNotEmpty() && state.selectedMarketFilter != MarketFilter.RWA) {
             item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 ) {
                     items(watchlistCards, key = { "card_${it.id}" }) { token ->
                         WatchlistFeatureCard(
@@ -349,24 +389,26 @@ fun MarketsScreen(
             }
         }
 
-        item {
-            VerifyMarketsBanner(
-                isConnected = state.address != null,
-                address = state.address,
-                onClick = {
-                    if (state.address == null) onConnectWallet() else onOpenWallet()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp),
-            )
+        if (state.selectedMarketFilter != MarketFilter.RWA) {
+            item {
+                VerifyMarketsBanner(
+                    isConnected = state.address != null,
+                    address = state.address,
+                    onClick = {
+                        if (state.address == null) onConnectWallet() else onOpenWallet()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                )
+            }
         }
 
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
@@ -378,9 +420,10 @@ fun MarketsScreen(
                             MarketFilter.TOP_GAINERS -> stringResource(R.string.filter_top_gainers)
                             MarketFilter.TOP_LOSERS -> stringResource(R.string.filter_top_losers)
                             MarketFilter.ALL -> stringResource(R.string.markets_all_assets)
+                            MarketFilter.RWA -> "RWA Assets"
                         }
                     },
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
@@ -396,7 +439,7 @@ fun MarketsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp)
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                         .padding(vertical = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -408,30 +451,34 @@ fun MarketsScreen(
             }
         }
 
-        if (displayedTokens.isEmpty() && !state.isSearchingMarkets) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        if (state.selectedMarketFilter == MarketFilter.RWA && query.isEmpty()) {
+            items(state.rwaItems, key = { "rwa_mkt_${it.id}" }) { item ->
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 ) {
-                    Text(
-                        text = stringResource(R.string.markets_no_matches),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
+                    RwaMarketRow(
+                        item = item,
+                        onClick = { onOpenToken(item.coinGeckoId) },
+                        onSpreadClick = { rwaAlertTarget = item },
                     )
                 }
+            }
+        } else if (displayedTokens.isEmpty() && !state.isSearchingMarkets) {
+            item {
+                EmptyState(
+                    title = stringResource(R.string.markets_no_matches),
+                    message = "Try another search, filter or mint address.",
+                    modifier = Modifier.widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                )
             }
         } else {
             items(displayedTokens, key = { "list_${it.id}" }) { token ->
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 ) {
                     TokenMarketRow(
                         token = token,
@@ -442,12 +489,12 @@ fun MarketsScreen(
         }
 
         // Pagination footer (loads additional markets on scroll or tap)
-        if (query.isEmpty()) {
+        if (query.isEmpty() && state.selectedMarketFilter != MarketFilter.RWA) {
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp)
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -502,49 +549,40 @@ fun MarketsScreen(
             DataAttributionFooter(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             )
         }
     }
     }
-}
-
-@Composable
-private fun MarketsHeaderActionIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(48.dp)
-            .testTag(testTag),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (active) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            border = BorderStroke(
-                1.dp,
-                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+    rwaAlertTarget?.let { item ->
+        val mint = com.kotlin_template.model.MarketRepository.knownSolanaMints()[item.coinGeckoId]
+        AlertRuleSheet(
+            title = "RWA spread alert",
+            subtitle = "${item.symbol} • reference ${formatUsd(item.referencePriceUsd)}"
+                + " • pool ${formatUsd(item.onchainPriceUsd)}"
+                + " • spread ${String.format(java.util.Locale.US, "%+.2f%%", item.spreadPct)}",
+            address = mint ?: item.coinGeckoId,
+            symbol = item.symbol,
+            initialType = if (item.spreadPct >= 0) "price_above" else "price_below",
+            initialThreshold = String.format(
+                java.util.Locale.US,
+                "%.2f",
+                item.referencePriceUsd * (
+                    1.0 + (if (item.spreadPct >= 0) 1.0 else -1.0) * item.alertThresholdPct / 100.0
+                    ),
             ),
-            modifier = Modifier.size(38.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-        }
+            onDismiss = { rwaAlertTarget = null },
+            onLoadExisting = { cb -> onLoadAlerts(mint ?: item.coinGeckoId, item.symbol, cb) },
+            onCreate = { type, threshold, onDone ->
+                if (mint != null) {
+                    onCreateAlert(mint, type, threshold, item.symbol, item.name, onDone)
+                } else {
+                    if (!item.isAlertArmed) onArmRwaAlert(item.id)
+                    onDone(true, "Spread alert armed for ${item.symbol}")
+                }
+            },
+            onDelete = { id, cb -> onDeleteAlert(id, cb) },
+        )
     }
 }
 
@@ -559,7 +597,7 @@ private fun WatchlistFeatureCard(
         color = ext.cardTranslucent,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier
-            .width(172.dp)
+            .width(CrypinTheme.dimens.scaled(172f))
             .clip(RoundedCornerShape(20.dp))
             .clickable { onClick() }
             .testTag("markets_feature_card_${token.id}"),
@@ -572,7 +610,7 @@ private fun WatchlistFeatureCard(
                 tokenId = token.id,
                 symbol = token.symbol,
                 imageUrl = token.imageUrl,
-                size = 34.dp,
+                size = CrypinTheme.iconSizes.tokenBadge,
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
@@ -594,9 +632,9 @@ private fun WatchlistFeatureCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                SplitDecimalPrice(
+                AutosizePriceText(
                     priceUsd = token.priceUsd,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
                 ChangeIndicatorText(changePct = token.change24hPct)
             }
@@ -611,89 +649,114 @@ private fun VerifyMarketsBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.25f)),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .heightIn(min = spacing.xl + spacing.lg)
+            .clip(RoundedCornerShape(50))
             .clickable { onClick() }
             .testTag("markets_verify_banner"),
     ) {
         Row(
-            modifier = Modifier
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            ObsidianCard,
-                            EmeraldGlowDeep,
-                            EmeraldGlowMid.copy(alpha = 0.78f),
-                        )
-                    )
-                )
-                .padding(18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            AppIcon(
+                imageVector = Icons.Rounded.Shield,
+                contentDescription = null,
+                containerSize = CrypinTheme.iconSizes.containerSmall,
+                glyphSize = CrypinTheme.iconSizes.glyphInline,
+                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = if (isConnected && address != null) {
+                    "Wallet verified • ${address.take(4)}…${address.takeLast(4)}"
+                } else {
+                    "Connect wallet to unlock all markets"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            )
+            Text(
+                text = if (isConnected) "Manage" else "Connect",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RwaMarketRow(
+    item: com.kotlin_template.model.RwaDivergenceItem,
+    onClick: () -> Unit,
+    onSpreadClick: () -> Unit,
+) {
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
+    Surface(
+        shape = RoundedCornerShape(dimens.cornerMedium),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(dimens.cornerMedium))
+            .clickable { onClick() }
+            .testTag("rwa_market_row_${item.id}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = dimens.tokenRowMinHeight)
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            TokenBadge(
+                tokenId = item.coinGeckoId,
+                symbol = item.symbol,
+                size = CrypinTheme.iconSizes.tokenBadge,
+            )
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isConnected) {
-                        stringResource(R.string.markets_banner_connected_title)
-                    } else {
-                        stringResource(R.string.markets_banner_verify_title)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (isConnected && address != null) {
-                        "${address.take(4)}…${address.takeLast(4)}  •  " + stringResource(R.string.markets_banner_manage)
-                    } else {
-                        stringResource(R.string.markets_banner_verify_cta)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = EmeraldAccent,
+                    text = item.category,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Canvas(modifier = Modifier.size(72.dp)) {
-                val w = size.width
-                val h = size.height
-                val shieldPath = Path().apply {
-                    moveTo(w * 0.50f, h * 0.08f)
-                    lineTo(w * 0.88f, h * 0.22f)
-                    lineTo(w * 0.84f, h * 0.56f)
-                    cubicTo(w * 0.80f, h * 0.78f, w * 0.58f, h * 0.90f, w * 0.50f, h * 0.94f)
-                    cubicTo(w * 0.42f, h * 0.90f, w * 0.20f, h * 0.78f, w * 0.16f, h * 0.56f)
-                    lineTo(w * 0.12f, h * 0.22f)
-                    close()
-                }
-                drawPath(
-                    path = shieldPath,
-                    brush = Brush.linearGradient(listOf(Color(0xFF1F9D63), Color(0xFF0E5336))),
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.widthIn(max = dimens.scaled(150f)),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                AutosizePriceText(
+                    priceUsd = item.onchainPriceUsd,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 )
-                drawPath(
-                    path = shieldPath,
-                    color = EmeraldAccent.copy(alpha = 0.65f),
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-                val checkPath = Path().apply {
-                    moveTo(w * 0.34f, h * 0.50f)
-                    lineTo(w * 0.46f, h * 0.62f)
-                    lineTo(w * 0.68f, h * 0.38f)
-                }
-                drawPath(
-                    path = checkPath,
-                    color = Color(0xFFBDFCE0),
-                    style = Stroke(
-                        width = 6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                    ),
+                SpreadBadge(
+                    spreadPct = item.spreadPct,
+                    onClick = onSpreadClick,
                 )
             }
         }

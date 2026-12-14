@@ -369,6 +369,10 @@ private fun CrypinRoot(
                                     viewModel.runSafetyCheck(addr, switchToTab = true)
                                 },
                                 onDismissClipboard = viewModel::dismissClipboardBanner,
+                                onLoadAlerts = viewModel::loadAlertsForAddress,
+                                onCreateAlert = viewModel::createTokenAlert,
+                                onDeleteAlert = viewModel::deleteTokenAlert,
+                                onArmRwaAlert = viewModel::toggleRwaAlert,
                             )
 
                             MainTab.ALERTS -> AlertsTabScreen(
