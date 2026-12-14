@@ -1,4 +1,7 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -795,3 +798,31 @@ private fun FilterSlidersIcon(tint: Color) {
         drawCircle(tint, radius = 2.5.dp.toPx(), center = Offset(w * 0.35f, h * 0.70f))
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun MarketsPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        MarketsScreen(state = WalletUiState(), onSearchQueryChange = {}, onSelectFilter = {}, onOpenToken = {}, onLoadMoreMarkets = {}, onRefreshMarkets = {}, onConnectWallet = {}, onOpenWallet = {}, onOpenSafetyCheck = {}, onOpenQrScanner = {}, onVoiceAsk = {}, onInspectClipboard = {}, onDismissClipboard = {})
+    }
+}
+
+@Preview(name = "Markets · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun MarketsPreviewContentPreview320() {
+    MarketsPreviewContent()
+}
+
+@Preview(name = "Markets · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun MarketsPreviewContentPreview411() {
+    MarketsPreviewContent()
+}
+
+@Preview(name = "Markets · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun MarketsPreviewContentPreview600() {
+    MarketsPreviewContent()
+}
+
+// endregion

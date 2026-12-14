@@ -1,4 +1,7 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -560,3 +563,56 @@ private fun BellVectorIcon(tint: Color) {
         )
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun OnboardingPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        OnboardingWelcomeScreen(isLoading = false, onConnectWallet = {}, onContinueGuest = {})
+    }
+}
+
+@Preview(name = "Onboarding · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun OnboardingPreviewContentPreview320() {
+    OnboardingPreviewContent()
+}
+
+@Preview(name = "Onboarding · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun OnboardingPreviewContentPreview411() {
+    OnboardingPreviewContent()
+}
+
+@Preview(name = "Onboarding · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun OnboardingPreviewContentPreview600() {
+    OnboardingPreviewContent()
+}
+
+@Composable
+private fun SplashPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        SplashScreen(onFinished = {})
+    }
+}
+
+@Preview(name = "Splash · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun SplashPreviewContentPreview320() {
+    SplashPreviewContent()
+}
+
+@Preview(name = "Splash · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun SplashPreviewContentPreview411() {
+    SplashPreviewContent()
+}
+
+@Preview(name = "Splash · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun SplashPreviewContentPreview600() {
+    SplashPreviewContent()
+}
+
+// endregion

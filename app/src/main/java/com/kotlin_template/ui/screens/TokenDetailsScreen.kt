@@ -1,5 +1,10 @@
 package com.kotlin_template.ui.screens
 
+import com.kotlin_template.WalletUiState
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
+
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -1733,3 +1738,31 @@ private fun formatAxisPrice(value: Double): String {
         else -> String.format(Locale.US, "%.5f", abs(value))
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun TokenDetailsPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        TokenDetailsScreen(token = WalletUiState().tokens.first { it.id == "solana" }, selectedTimeframe = Timeframe.D1, isLoading = false, isDetailLoading = false, isChartLoading = false, detailError = null, securityReport = null, onBack = {}, onSelectTimeframe = {}, onRetryLoad = {}, onToggleWatchlist = {}, onOpenTradeWizard = { _, _ -> }, onOpenSafetyCheck = {})
+    }
+}
+
+@Preview(name = "Token detail · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun TokenDetailsPreviewContentPreview320() {
+    TokenDetailsPreviewContent()
+}
+
+@Preview(name = "Token detail · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun TokenDetailsPreviewContentPreview411() {
+    TokenDetailsPreviewContent()
+}
+
+@Preview(name = "Token detail · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun TokenDetailsPreviewContentPreview600() {
+    TokenDetailsPreviewContent()
+}
+
+// endregion

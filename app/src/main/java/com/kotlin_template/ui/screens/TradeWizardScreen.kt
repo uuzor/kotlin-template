@@ -1,4 +1,7 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 import com.kotlin_template.ui.components.AppIcon
 
 import androidx.activity.compose.BackHandler
@@ -901,3 +904,31 @@ private fun WizardDetailRow(label: String, value: String) {
         )
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun TradeWizardPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        TradeWizardScreen(state = WalletUiState(), initialMode = TradeWizardMode.BUY, initialTokenId = "solana", initialStep = TradeWizardStep.SELECT_TOKEN, latestReceipt = null, onBack = {}, onExecuteConfirmedTrade = { _, _, _, _, _, _, _ -> }, onExportCsv = {})
+    }
+}
+
+@Preview(name = "Buy wizard · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun TradeWizardPreviewContentPreview320() {
+    TradeWizardPreviewContent()
+}
+
+@Preview(name = "Buy wizard · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun TradeWizardPreviewContentPreview411() {
+    TradeWizardPreviewContent()
+}
+
+@Preview(name = "Buy wizard · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun TradeWizardPreviewContentPreview600() {
+    TradeWizardPreviewContent()
+}
+
+// endregion

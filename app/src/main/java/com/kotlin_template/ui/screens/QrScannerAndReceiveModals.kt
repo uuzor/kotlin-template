@@ -1,4 +1,9 @@
 package com.kotlin_template.ui.screens
+
+import com.kotlin_template.WalletUiState
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 import com.kotlin_template.ui.components.AppIcon
 
 import android.Manifest
@@ -529,3 +534,56 @@ fun ReceiveWalletQrDialog(
         }
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun QrScannerPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        QrScannerScreen(tokens = WalletUiState().tokens, onBack = {}, onInspectScannedToken = {})
+    }
+}
+
+@Preview(name = "Scan · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun QrScannerPreviewContentPreview320() {
+    QrScannerPreviewContent()
+}
+
+@Preview(name = "Scan · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun QrScannerPreviewContentPreview411() {
+    QrScannerPreviewContent()
+}
+
+@Preview(name = "Scan · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun QrScannerPreviewContentPreview600() {
+    QrScannerPreviewContent()
+}
+
+@Composable
+private fun ReceiveQrPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        ReceiveWalletQrDialog(address = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", accountLabel = "Fake Wallet 1", onDismiss = {}, onCopied = {})
+    }
+}
+
+@Preview(name = "Receive · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun ReceiveQrPreviewContentPreview320() {
+    ReceiveQrPreviewContent()
+}
+
+@Preview(name = "Receive · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun ReceiveQrPreviewContentPreview411() {
+    ReceiveQrPreviewContent()
+}
+
+@Preview(name = "Receive · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun ReceiveQrPreviewContentPreview600() {
+    ReceiveQrPreviewContent()
+}
+
+// endregion

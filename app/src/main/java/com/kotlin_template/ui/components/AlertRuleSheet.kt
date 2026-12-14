@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.kotlin_template.data.TailBriefAlertRule
 import com.kotlin_template.ui.theme.CrypinTheme
@@ -220,7 +221,7 @@ fun AlertRuleSheet(
                     CircularProgressIndicator(
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(sizes.glyphInline),
-                        strokeWidth = androidx.compose.ui.unit.Dp(2f),
+                        strokeWidth = 2.dp,
                     )
                 } else {
                     Text("Create alert for $symbol", maxLines = 1, softWrap = false)

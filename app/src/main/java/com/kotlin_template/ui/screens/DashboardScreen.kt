@@ -1,4 +1,7 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -801,3 +804,31 @@ fun filterTokens(tokens: List<TokenMarketInfo>, filter: MarketFilter): List<Toke
         MarketFilter.RWA -> emptyList()
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun DashboardPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        DashboardScreen(state = WalletUiState(), onToggleBalancePrivacy = {}, onToggleTheme = {}, onSelectFilter = {}, onOpenToken = {}, onViewAllMarkets = {}, onViewAllPortfolio = {}, onOpenSwap = {}, onOpenWallet = {}, onConnectWallet = {}, onOpenBuyWizard = {}, onOpenReceiveQr = {}, onOpenIntelHub = {}, onOpenQrScanner = {}, onVoiceAsk = {}, onShowWidgetPreview = {}, onInspectClipboard = {}, onDismissClipboard = {})
+    }
+}
+
+@Preview(name = "Home · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun DashboardPreviewContentPreview320() {
+    DashboardPreviewContent()
+}
+
+@Preview(name = "Home · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun DashboardPreviewContentPreview411() {
+    DashboardPreviewContent()
+}
+
+@Preview(name = "Home · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun DashboardPreviewContentPreview600() {
+    DashboardPreviewContent()
+}
+
+// endregion

@@ -1,4 +1,7 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.theme.ThemeMode
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 import com.kotlin_template.ui.components.AppIcon
 
 import android.Manifest
@@ -839,3 +842,31 @@ private fun SafetyStatRow(label: String, value: String, isRisky: Boolean) {
         )
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun IntelligencePreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        IntelligenceHubScreen(state = WalletUiState(), onBack = {}, onSelectIntelTab = {}, onUpdateGuardSettings = {}, onTestHolderAlert = {}, onOneTapExit = {}, onRunSafetyCheck = {}, onOpenQrScanner = {}, onDismissClipboard = {}, onVoiceAsk = {}, onToggleRwaAlert = {}, onRefreshRwa = {}, onTestDivergenceAlert = {}, onTradeRwaSpread = {}, onTestSmartMoneyAlert = {}, onOpenToken = {}, onShowWidgetPreview = {})
+    }
+}
+
+@Preview(name = "Guard hub · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun IntelligencePreviewContentPreview320() {
+    IntelligencePreviewContent()
+}
+
+@Preview(name = "Guard hub · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun IntelligencePreviewContentPreview411() {
+    IntelligencePreviewContent()
+}
+
+@Preview(name = "Guard hub · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun IntelligencePreviewContentPreview600() {
+    IntelligencePreviewContent()
+}
+
+// endregion

@@ -1,4 +1,6 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.theme.KotlinTemplateTheme
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import com.kotlin_template.ui.components.AppIcon
@@ -1389,3 +1391,81 @@ private fun formatSwapOutput(value: Double): String {
         else -> "0.0000"
     }
 }
+
+// region Previews (320 / 411 / 600dp)
+@Composable
+private fun SwapPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        SwapTabScreen(state = WalletUiState(), onRefreshSwapQuote = { _, _ -> }, onExecuteSwap = { _, _, _ -> })
+    }
+}
+
+@Preview(name = "Swap · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun SwapPreviewContentPreview320() {
+    SwapPreviewContent()
+}
+
+@Preview(name = "Swap · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun SwapPreviewContentPreview411() {
+    SwapPreviewContent()
+}
+
+@Preview(name = "Swap · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun SwapPreviewContentPreview600() {
+    SwapPreviewContent()
+}
+
+@Composable
+private fun PortfolioPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        PortfolioTabScreen(state = WalletUiState(), onOpenToken = {}, onLaunchExitWizard = {}, onShowWidgetPreview = {}, onExportCsv = {})
+    }
+}
+
+@Preview(name = "Portfolio · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun PortfolioPreviewContentPreview320() {
+    PortfolioPreviewContent()
+}
+
+@Preview(name = "Portfolio · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun PortfolioPreviewContentPreview411() {
+    PortfolioPreviewContent()
+}
+
+@Preview(name = "Portfolio · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun PortfolioPreviewContentPreview600() {
+    PortfolioPreviewContent()
+}
+
+@Composable
+private fun WalletPreviewContent() {
+    KotlinTemplateTheme(ThemeMode.DARK) {
+        WalletAdapterTabScreen(state = WalletUiState(), onSelectThemeMode = {}, onSelectAdapterMode = {}, onConnect = {}, onSignIn = {}, onSignMessage = {}, onDisconnect = {}, onReplayOnboarding = {}, onShowWidgetPreview = {}, onOpenIntelHub = {}, onVoiceAsk = {})
+    }
+}
+
+@Preview(name = "Wallet · 320dp", widthDp = 320, heightDp = 640, showBackground = true)
+@Composable
+private fun WalletPreviewContentPreview320() {
+    WalletPreviewContent()
+}
+
+@Preview(name = "Wallet · 411dp", widthDp = 411, heightDp = 800, showBackground = true)
+@Composable
+private fun WalletPreviewContentPreview411() {
+    WalletPreviewContent()
+}
+
+@Preview(name = "Wallet · 600dp", widthDp = 600, heightDp = 900, showBackground = true)
+@Composable
+private fun WalletPreviewContentPreview600() {
+    WalletPreviewContent()
+}
+
+// endregion
