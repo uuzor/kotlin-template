@@ -52,6 +52,7 @@ import com.kotlin_template.system.SolanaAddressParser
 import com.kotlin_template.system.VoiceMarketAssistant
 import com.kotlin_template.ui.components.CrypinBackdrop
 import com.kotlin_template.ui.components.FloatingCrypinNavBar
+import com.kotlin_template.ui.screens.AlertsTabScreen
 import com.kotlin_template.ui.screens.DashboardScreen
 import com.kotlin_template.ui.screens.IntelligenceHubScreen
 import com.kotlin_template.ui.screens.MarketsScreen
@@ -321,7 +322,13 @@ private fun CrypinRoot(
                                 onOpenToken = viewModel::openTokenDetails,
                                 onViewAllMarkets = { viewModel.selectTab(MainTab.MARKETS) },
                                 onViewAllPortfolio = { viewModel.selectTab(MainTab.PORTFOLIO) },
-                                onOpenSwap = { viewModel.selectTab(MainTab.SWAP) },
+                                onOpenSwap = {
+                                    viewModel.openTradeWizard(
+                                        mode = TradeWizardMode.SWAP,
+                                        tokenId = "solana",
+                                        startStep = TradeWizardStep.SELECT_TOKEN,
+                                    )
+                                },
                                 onOpenWallet = { viewModel.selectTab(MainTab.WALLET) },
                                 onConnectWallet = { viewModel.connect(host) },
                                 onOpenBuyWizard = {
@@ -362,12 +369,16 @@ private fun CrypinRoot(
                                 onDismissClipboard = viewModel::dismissClipboardBanner,
                             )
 
-                            MainTab.SWAP -> SwapTabScreen(
+                            MainTab.ALERTS -> AlertsTabScreen(
                                 state = state,
-                                onRefreshSwapQuote = viewModel::refreshSwapQuote,
-                                onExecuteSwap = { fromId, toId, amountFrom ->
-                                    viewModel.executeSwap(host, fromId, toId, amountFrom)
+                                onOpenIntelTab = { viewModel.openIntelligenceHub(it) },
+                                onOpenToken = viewModel::openTokenDetails,
+                                onRefreshAlerts = viewModel::refreshBackendAlerts,
+                                onDeleteAlert = viewModel::deleteBackendAlert,
+                                onOpenSafetyCheck = {
+                                    viewModel.openIntelligenceHub(IntelTab.SAFETY_CHECK)
                                 },
+                                onOpenQrScanner = viewModel::openQrScanner,
                             )
 
                             MainTab.PORTFOLIO -> PortfolioTabScreen(

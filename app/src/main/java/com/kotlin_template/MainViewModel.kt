@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.funkatronics.encoders.Base58
+import com.kotlin_template.data.TailBriefAlertRule
 import com.kotlin_template.data.TailBriefApiService
 import com.kotlin_template.model.ActivityAlertItem
 import com.kotlin_template.model.AppScreen
@@ -99,6 +100,7 @@ data class WalletUiState(
     val holderGuardAlerts: List<HolderGuardAlert> = MarketRepository.initialHolderGuardAlerts(),
     val rwaItems: List<RwaDivergenceItem> = MarketRepository.initialRwaItems(),
     val smartMoneySignals: List<SmartMoneySignal> = MarketRepository.initialSmartMoneySignals(),
+    val backendAlerts: List<TailBriefAlertRule> = emptyList(),
     val tradeReceipts: List<TradeReceipt> = MarketRepository.initialTradeReceipts(),
     val latestTradeReceipt: TradeReceipt? = null,
     val activeSecurityReport: TokenSecurityReport? = null,
@@ -265,6 +267,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: MainTab) {
         _uiState.update { it.copy(currentScreen = AppScreen.MAIN, selectedTab = tab) }
+        if (tab == MainTab.ALERTS) {
+            refreshBackendAlerts()
+        }
+    }
+
+    fun refreshBackendAlerts() {
+        viewModelScope.launch {
+            val alerts = runCatching { backend.fetchBackendAlerts() }.getOrDefault(emptyList())
+            _uiState.update { it.copy(backendAlerts = alerts) }
+        }
+    }
+
+    fun deleteBackendAlert(alertId: String) {
+        viewModelScope.launch {
+            val ok = runCatching { backend.deleteBackendAlert(alertId) }.getOrDefault(false)
+            if (ok) {
+                _uiState.update { state ->
+                    state.copy(backendAlerts = state.backendAlerts.filter { it.id != alertId })
+                }
+                setMessage("Alert deleted")
+            } else {
+                setMessage("Couldn't delete alert — try again")
+            }
+        }
     }
 
     fun refreshMarkets() {

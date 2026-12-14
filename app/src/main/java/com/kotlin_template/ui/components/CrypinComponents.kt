@@ -7,14 +7,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +47,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -338,154 +354,90 @@ fun FloatingCrypinNavBar(
     modifier: Modifier = Modifier,
 ) {
     val ext = CrypinTheme.colors
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
+    val sizes = CrypinTheme.iconSizes
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = spacing.lg, vertical = spacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(36.dp),
+            shape = RoundedCornerShape(50),
             color = ext.navPill,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             tonalElevation = 8.dp,
             shadowElevation = 12.dp,
+            modifier = Modifier
+                .widthIn(max = dimens.contentMaxWidth)
+                .fillMaxWidth()
+                .height(dimens.bottomNavHeight),
         ) {
             Row(
                 modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MainTab.entries.forEach { tab ->
                     val selected = tab == selectedTab
-                    val bgColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                    val iconTint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-
-                    Box(
+                    val label = when (tab) {
+                        MainTab.DASHBOARD -> "Home"
+                        MainTab.MARKETS -> "Markets"
+                        MainTab.ALERTS -> "Alerts"
+                        MainTab.PORTFOLIO -> "Assets"
+                        MainTab.WALLET -> "Wallet"
+                    }
+                    val imageVector = when (tab) {
+                        MainTab.DASHBOARD -> Icons.Rounded.Home
+                        MainTab.MARKETS -> Icons.Rounded.ShowChart
+                        MainTab.ALERTS -> Icons.Rounded.Notifications
+                        MainTab.PORTFOLIO -> Icons.Rounded.PieChart
+                        MainTab.WALLET -> Icons.Rounded.AccountBalanceWallet
+                    }
+                    val tint = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(bgColor)
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
                             .clickable { onSelectTab(tab) }
+                            .semantics {
+                                this.selected = selected
+                                contentDescription = label
+                            }
                             .testTag("nav_tab_${tab.name.lowercase()}"),
-                        contentAlignment = Alignment.Center,
                     ) {
-                        NavTabIcon(
-                            tab = tab,
-                            tint = iconTint,
-                            accentFill = MaterialTheme.colorScheme.primary,
-                            filled = selected,
+                        Icon(
+                            imageVector = imageVector,
+                            contentDescription = label,
+                            tint = tint,
+                            modifier = Modifier.size(sizes.glyph),
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tint,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NavTabIcon(
-    tab: MainTab,
-    tint: Color,
-    accentFill: Color,
-    filled: Boolean,
-) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (tab) {
-            MainTab.DASHBOARD -> {
-                val house = Path().apply {
-                    moveTo(w * 0.14f, h * 0.48f)
-                    lineTo(w * 0.5f, h * 0.14f)
-                    lineTo(w * 0.86f, h * 0.48f)
-                    lineTo(w * 0.86f, h * 0.86f)
-                    lineTo(w * 0.14f, h * 0.86f)
-                    close()
-                }
-                if (filled) {
-                    drawPath(house, color = tint)
-                    drawCircle(
-                        color = accentFill,
-                        radius = w * 0.12f,
-                        center = Offset(w * 0.5f, h * 0.62f),
-                    )
-                } else {
-                    drawPath(house, color = tint, style = stroke)
-                }
-            }
-            MainTab.MARKETS -> {
-                drawCircle(
-                    color = tint,
-                    radius = w * 0.34f,
-                    center = Offset(w * 0.44f, h * 0.44f),
-                    style = stroke,
-                )
-                drawLine(
-                    color = tint,
-                    start = Offset(w * 0.68f, h * 0.68f),
-                    end = Offset(w * 0.90f, h * 0.90f),
-                    strokeWidth = 2.2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-                val pulse = Path().apply {
-                    moveTo(w * 0.25f, h * 0.48f)
-                    lineTo(w * 0.37f, h * 0.36f)
-                    lineTo(w * 0.49f, h * 0.52f)
-                    lineTo(w * 0.62f, h * 0.34f)
-                }
-                drawPath(pulse, color = tint, style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round))
-            }
-            MainTab.SWAP -> {
-                drawArc(
-                    color = tint,
-                    startAngle = -140f,
-                    sweepAngle = 120f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = Size(w * 0.68f, h * 0.68f),
-                    style = stroke,
-                )
-                drawArc(
-                    color = tint,
-                    startAngle = 40f,
-                    sweepAngle = 120f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = Size(w * 0.68f, h * 0.68f),
-                    style = stroke,
-                )
-                drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.5f, h * 0.5f))
-            }
-            MainTab.PORTFOLIO -> {
-                val heights = listOf(h * 0.28f, h * 0.50f, h * 0.72f)
-                heights.forEach { y ->
-                    drawRoundRect(
-                        color = tint,
-                        topLeft = Offset(w * 0.20f, y - h * 0.08f),
-                        size = Size(w * 0.60f, h * 0.16f),
-                        cornerRadius = CornerRadius(6f, 6f),
-                        style = if (filled) androidx.compose.ui.graphics.drawscope.Fill else stroke,
-                    )
-                }
-            }
-            MainTab.WALLET -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.12f, h * 0.22f),
-                    size = Size(w * 0.76f, h * 0.56f),
-                    cornerRadius = CornerRadius(8f, 8f),
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.58f, h * 0.42f),
-                    size = Size(w * 0.30f, h * 0.18f),
-                    cornerRadius = CornerRadius(4f, 4f),
-                )
             }
         }
     }

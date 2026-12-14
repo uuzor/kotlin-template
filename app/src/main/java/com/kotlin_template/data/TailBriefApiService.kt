@@ -519,6 +519,14 @@ class TailBriefApiService(context: Context? = null) {
         }
     }
 
+    suspend fun deleteBackendAlert(alertId: String): Boolean = withContext(Dispatchers.IO) {
+        ensureSession() ?: return@withContext false
+        runCatching {
+            executeDelete("$BASE_URL/alerts/$alertId")
+            true
+        }.getOrDefault(false)
+    }
+
     suspend fun syncTrackedWallet(
         solanaAddress: String,
         label: String? = null,

@@ -14,7 +14,7 @@ enum class AppScreen {
 enum class MainTab {
     DASHBOARD,
     MARKETS,
-    SWAP,
+    ALERTS,
     PORTFOLIO,
     WALLET,
 }
