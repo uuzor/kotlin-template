@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,20 +27,37 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,18 +66,23 @@ import com.kotlin_template.WalletUiState
 import com.kotlin_template.model.IntelTab
 import com.kotlin_template.model.MarketFilter
 import com.kotlin_template.model.TokenMarketInfo
+import com.kotlin_template.ui.components.AppIcon
+import com.kotlin_template.ui.components.AutosizePriceText
+import com.kotlin_template.ui.components.AutosizeText
 import com.kotlin_template.ui.components.ChangeIndicatorText
 import com.kotlin_template.ui.components.CrypinStarburstLogo
 import com.kotlin_template.ui.components.DataAttributionFooter
+import com.kotlin_template.ui.components.EmptyState
+import com.kotlin_template.ui.components.ShimmerRows
 import com.kotlin_template.ui.components.SplitDecimalPrice
 import com.kotlin_template.ui.components.TokenBadge
-import com.kotlin_template.ui.theme.BitcoinOrange
+import com.kotlin_template.ui.components.formatUsd
 import com.kotlin_template.ui.theme.CrypinTheme
-import com.kotlin_template.ui.theme.EthereumIndigo
-import com.kotlin_template.ui.theme.GainGreen
 import com.kotlin_template.ui.theme.JetBrainsMonoFontFamily
 import com.kotlin_template.wallet.WalletAdapterMode
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     state: WalletUiState,
@@ -77,29 +103,45 @@ fun DashboardScreen(
     onShowWidgetPreview: () -> Unit,
     onInspectClipboard: (String) -> Unit,
     onDismissClipboard: () -> Unit,
+    onRefreshMarkets: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
 ) {
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
     val holdings = state.tokens.filter { it.holdingsAmount > 0.0 }
+        .sortedByDescending { it.holdingsValueUsd }
     val filteredMarkets = filterTokens(state.tokens, state.selectedMarketFilter)
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshingMarkets,
+        onRefresh = onRefreshMarkets,
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .testTag("dashboard_pull_to_refresh"),
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
             .testTag("dashboard_screen"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(
+            start = dimens.screenHorizontalPadding,
+            end = dimens.screenHorizontalPadding,
+            top = spacing.sm,
+            bottom = dimens.mainBottomContentPadding + navBottomPadding,
+        ),
+        verticalArrangement = Arrangement.spacedBy(spacing.lg),
     ) {
         item {
-            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth)) {
                 DashboardTopBar(
                     state = state,
                     onToggleTheme = onToggleTheme,
                     onOpenQrScanner = onOpenQrScanner,
-                    onWalletPillClick = {
-                        if (state.address == null) onConnectWallet() else onOpenWallet()
-                    },
-                    onAvatarClick = onOpenWallet,
+                    onVoiceAsk = onVoiceAsk,
+                    onProfileClick = onOpenWallet,
                 )
             }
         }
@@ -107,7 +149,7 @@ fun DashboardScreen(
         state.clipboardBanner?.let { clip ->
             if (!clip.dismissed) {
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth)) {
                         ClipboardAlertBanner(
                             addressOrMint = clip.addressOrMint,
                             isWrongNetwork = clip.isWrongNetworkAddress,
@@ -120,7 +162,7 @@ fun DashboardScreen(
         }
 
         item {
-            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth)) {
                 PortfolioHeroSection(
                     state = state,
                     holdings = holdings,
@@ -128,17 +170,75 @@ fun DashboardScreen(
                     onBuy = onOpenBuyWizard,
                     onSwap = onOpenSwap,
                     onReceive = onOpenReceiveQr,
-                    onGuard = { onOpenIntelHub(IntelTab.HOLDER_GUARD) },
-                    onOpenToken = onOpenToken,
-                    onViewAllHoldings = onViewAllPortfolio,
+                    onShowMessage = onShowMessage,
                 )
             }
         }
 
         item {
             Column(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Holdings",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = stringResource(R.string.action_view_all_arrow),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(spacing.sm))
+                            .clickable { onViewAllPortfolio() }
+                            .padding(horizontal = spacing.xs, vertical = spacing.xs)
+                            .testTag("dashboard_view_all_holdings"),
+                    )
+                }
+            }
+        }
+
+        if (state.isLoading) {
+            item {
+                ShimmerRows(
+                    count = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                )
+            }
+        } else if (holdings.isEmpty()) {
+            item {
+                EmptyState(
+                    title = "No holdings yet",
+                    message = "Buy or deposit a token to see it here.",
+                    modifier = Modifier.widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                )
+            }
+        } else {
+            items(holdings.take(3), key = { "holding_${it.id}" }) { token ->
+                Box(modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth)) {
+                    HoldingRow(
+                        token = token,
+                        hideBalance = state.hideBalance,
+                        onClick = { onOpenToken(token.id) },
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(
@@ -148,7 +248,7 @@ fun DashboardScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.dashboard_markets),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
@@ -170,8 +270,8 @@ fun DashboardScreen(
             }
         }
 
-        items(filteredMarkets.take(6), key = { it.id }) { token ->
-            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)) {
+        items(filteredMarkets.take(3), key = { it.id }) { token ->
+            Box(modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth)) {
                 TokenMarketRow(
                     token = token,
                     onClick = { onOpenToken(token.id) },
@@ -181,9 +281,10 @@ fun DashboardScreen(
 
         item {
             DataAttributionFooter(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             )
         }
+    }
     }
 }
 
@@ -192,133 +293,76 @@ private fun DashboardTopBar(
     state: WalletUiState,
     onToggleTheme: () -> Unit,
     onOpenQrScanner: () -> Unit,
-    onWalletPillClick: () -> Unit,
-    onAvatarClick: () -> Unit,
+    onVoiceAsk: () -> Unit,
+    onProfileClick: () -> Unit,
 ) {
     val ext = CrypinTheme.colors
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
+    val sizes = CrypinTheme.iconSizes
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = dimens.headerHeight),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            modifier = Modifier.weight(1f),
         ) {
-            CrypinStarburstLogo(size = 26.dp)
+            CrypinStarburstLogo(size = dimens.scaled(30f))
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
             )
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.address != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                    else MaterialTheme.colorScheme.outline,
-                ),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable { onWalletPillClick() }
-                    .testTag("dashboard_wallet_pill"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (state.address != null) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                    )
-                    Text(
-                        text = if (state.address != null) {
-                            "${state.address.take(4)}…${state.address.takeLast(4)}"
-                        } else if (state.adapterMode == WalletAdapterMode.FAKE) {
-                            stringResource(R.string.wallet_mode_fake)
-                        } else {
-                            stringResource(R.string.dashboard_connect)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = if (state.address != null) JetBrainsMonoFontFamily else MaterialTheme.typography.labelMedium.fontFamily,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-            }
-
-            // QR Scanner shortcut
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .clickable { onOpenQrScanner() }
-                    .testTag("dashboard_qr_scan_button"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.QrCodeScanner,
-                        contentDescription = stringResource(R.string.qr_scanner_title),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-
-            // Light / Dark theme switcher button
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .clickable { onToggleTheme() }
-                    .testTag("dashboard_theme_toggle"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (ext.isDark) "☀" else "☾",
-                        fontSize = 17.sp,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .clickable { onAvatarClick() }
-                    .testTag("dashboard_avatar_button"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (state.adapterMode == WalletAdapterMode.FAKE) "FW" else "SC",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+            AppIcon(
+                imageVector = Icons.Rounded.Mic,
+                contentDescription = "Ask Crypin voice assistant",
+                containerSize = sizes.containerSmall,
+                backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tint = MaterialTheme.colorScheme.onBackground,
+                onClick = onVoiceAsk,
+                testTag = "dashboard_voice_button",
+            )
+            AppIcon(
+                imageVector = Icons.Rounded.QrCodeScanner,
+                contentDescription = stringResource(R.string.qr_scanner_title),
+                containerSize = sizes.containerSmall,
+                backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tint = MaterialTheme.colorScheme.onBackground,
+                onClick = onOpenQrScanner,
+                testTag = "dashboard_qr_scan_button",
+            )
+            AppIcon(
+                imageVector = if (ext.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                contentDescription = "Switch theme",
+                containerSize = sizes.containerSmall,
+                backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tint = MaterialTheme.colorScheme.onBackground,
+                onClick = onToggleTheme,
+                testTag = "dashboard_theme_toggle",
+            )
+            AppIcon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = "Wallet and profile",
+                containerSize = sizes.containerSmall,
+                backgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                tint = MaterialTheme.colorScheme.primary,
+                onClick = onProfileClick,
+                testTag = "dashboard_avatar_button",
+            )
         }
     }
 }
@@ -331,220 +375,253 @@ private fun PortfolioHeroSection(
     onBuy: () -> Unit,
     onSwap: () -> Unit,
     onReceive: () -> Unit,
-    onGuard: () -> Unit,
-    onOpenToken: (String) -> Unit,
-    onViewAllHoldings: () -> Unit,
+    onShowMessage: (String) -> Unit,
 ) {
     val ext = CrypinTheme.colors
-    Column(
+    val spacing = CrypinTheme.spacing
+    val dimens = CrypinTheme.dimens
+    val sizes = CrypinTheme.iconSizes
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
+
+    val totalHoldingsUsd = holdings.sumOf { it.holdingsValueUsd }
+    val weightedChangeUsd = holdings.sumOf { it.holdingsValueUsd * (it.change24hPct / 100.0) }
+    val weightedChangePct = if (totalHoldingsUsd > 0.0) {
+        weightedChangeUsd / totalHoldingsUsd * 100.0
+    } else {
+        0.0
+    }
+    val isGain = weightedChangePct >= 0.0
+    val changeLabel = String.format(
+        Locale.US,
+        "%s %+.2f (%+.2f%%)",
+        if (isGain) "↗" else "↘",
+        if (isGain) weightedChangeUsd else -weightedChangeUsd,
+        weightedChangePct,
+    )
+
+    Surface(
+        shape = RoundedCornerShape(dimens.cornerLarge),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth(),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(colors = ext.heroGradient))
+                .padding(spacing.xl),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(colors = ext.heroGradient))
-                    .padding(22.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                Column(
+                // Wallet address with copy affordance (haptic + "Copied" feedback).
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onTogglePrivacy() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .testTag("toggle_balance_privacy"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dashboard_portfolio_value),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ext.heroTextSecondary,
-                        )
-                        Text(
-                            text = if (state.hideBalance) "🙈" else "👁",
-                            fontSize = 13.sp,
-                        )
-                    }
-
-                    if (state.hideBalance) {
-                        Text(
-                            text = "••••••••",
-                            style = MaterialTheme.typography.displayLarge,
-                            color = ext.heroTextPrimary,
-                        )
-                    } else {
-                        SplitDecimalPrice(
-                            priceUsd = state.portfolioTotalUsd,
-                            style = MaterialTheme.typography.displayLarge,
-                            integerColor = ext.heroTextPrimary,
-                            decimalColor = ext.heroTextSecondary,
-                        )
-                    }
-
                     Text(
-                        text = "↗ +$214.67 (+1.74%)  ›",
+                        text = state.address?.let { "${it.take(4)}…${it.takeLast(4)}" }
+                            ?: "No wallet connected",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Medium,
                         ),
-                        color = GainGreen,
+                        color = ext.heroTextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        HeroQuickAction(
-                            label = stringResource(R.string.action_buy),
-                            symbol = "+",
-                            onClick = onBuy,
-                            testTag = "hero_buy_button",
-                        )
-                        HeroQuickAction(
-                            label = stringResource(R.string.action_swap),
-                            symbol = "⇄",
-                            onClick = onSwap,
-                            testTag = "hero_swap_button",
-                        )
-                        HeroQuickAction(
-                            label = stringResource(R.string.action_receive),
-                            symbol = "↓",
-                            onClick = onReceive,
-                            testTag = "hero_receive_button",
-                        )
-                        HeroQuickAction(
-                            label = stringResource(R.string.action_guard),
-                            symbol = "🛡",
-                            onClick = onGuard,
-                            testTag = "hero_guard_button",
+                    if (state.address != null) {
+                        AppIcon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy wallet address",
+                            containerSize = sizes.containerSmall,
+                            glyphSize = sizes.glyphInline,
+                            tint = ext.heroTextSecondary,
+                            onClick = {
+                                state.address?.let { address ->
+                                    clipboard.setText(AnnotatedString(address))
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onShowMessage("Copied")
+                                }
+                            },
+                            testTag = "portfolio_copy_address_button",
                         )
                     }
                 }
-            }
-        }
 
-        val firstPeek = holdings.getOrNull(0)
-        val secondPeek = holdings.getOrNull(1)
-
-        firstPeek?.let { token ->
-            Surface(
-                shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, BitcoinOrange.copy(alpha = 0.3f)),
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clickable { onOpenToken(token.id) }
-                    .testTag("peek_card_${token.id}"),
-            ) {
                 Row(
-                    modifier = Modifier
-                        .background(Brush.horizontalGradient(ext.peekOneGradient))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(spacing.md))
+                        .clickable { onTogglePrivacy() }
+                        .padding(horizontal = spacing.xs, vertical = spacing.xs)
+                        .testTag("toggle_balance_privacy"),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TokenBadge(
-                            tokenId = token.id,
-                            symbol = token.symbol,
-                            imageUrl = token.imageUrl,
-                            size = 28.dp,
-                        )
-                        Text(
-                            text = token.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    if (state.hideBalance) {
-                        Text(text = "••••", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        SplitDecimalPrice(
-                            priceUsd = token.holdingsValueUsd,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.dashboard_portfolio_value),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.heroTextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    AppIcon(
+                        imageVector = if (state.hideBalance) {
+                            Icons.Rounded.VisibilityOff
+                        } else {
+                            Icons.Rounded.Visibility
+                        },
+                        contentDescription = if (state.hideBalance) {
+                            "Show balance"
+                        } else {
+                            "Hide balance"
+                        },
+                        containerSize = sizes.containerSmall,
+                        glyphSize = sizes.glyphInline,
+                        tint = ext.heroTextSecondary,
+                    )
                 }
-            }
-        }
 
-        secondPeek?.let { token ->
-            Surface(
-                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, EthereumIndigo.copy(alpha = 0.3f)),
-                modifier = Modifier
-                    .fillMaxWidth(0.84f)
-                    .clickable { onOpenToken(token.id) }
-                    .testTag("peek_card_${token.id}"),
-            ) {
+                if (state.hideBalance) {
+                    Text(
+                        text = "••••••••",
+                        style = MaterialTheme.typography.displayLarge,
+                        color = ext.heroTextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                } else {
+                    AutosizeText(
+                        text = formatUsd(state.portfolioTotalUsd),
+                        style = MaterialTheme.typography.displayLarge,
+                        color = ext.heroTextPrimary,
+                        maxLines = 1,
+                    )
+                }
+
+                Text(
+                    text = if (holdings.isEmpty()) "No holdings yet" else changeLabel,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = if (isGain) ext.gain else ext.loss,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+
                 Row(
-                    modifier = Modifier
-                        .background(Brush.horizontalGradient(ext.peekTwoGradient))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TokenBadge(
-                            tokenId = token.id,
-                            symbol = token.symbol,
-                            imageUrl = token.imageUrl,
-                            size = 26.dp,
-                        )
-                        Text(
-                            text = token.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    if (state.hideBalance) {
-                        Text(text = "••••", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        SplitDecimalPrice(
-                            priceUsd = token.holdingsValueUsd,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                    }
+                    HeroQuickAction(
+                        label = stringResource(R.string.action_buy),
+                        icon = Icons.Rounded.Add,
+                        onClick = onBuy,
+                        testTag = "hero_buy_button",
+                        modifier = Modifier.weight(1f),
+                    )
+                    HeroQuickAction(
+                        label = stringResource(R.string.action_swap),
+                        icon = Icons.Rounded.SwapHoriz,
+                        onClick = onSwap,
+                        testTag = "hero_swap_button",
+                        modifier = Modifier.weight(1f),
+                    )
+                    HeroQuickAction(
+                        label = stringResource(R.string.action_receive),
+                        icon = Icons.Rounded.Download,
+                        onClick = onReceive,
+                        testTag = "hero_receive_button",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
+    }
+}
 
-        Surface(
-            shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+@Composable
+private fun HoldingRow(
+    token: TokenMarketInfo,
+    hideBalance: Boolean,
+    onClick: () -> Unit,
+) {
+    val ext = CrypinTheme.colors
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
+    val sizes = CrypinTheme.iconSizes
+    Surface(
+        shape = RoundedCornerShape(dimens.cornerMedium),
+        color = ext.cardTranslucent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(dimens.cornerMedium))
+            .clickable { onClick() }
+            .testTag("holding_row_${token.id}"),
+    ) {
+        Row(
             modifier = Modifier
-                .clickable { onViewAllHoldings() }
-                .testTag("peek_view_all_button"),
+                .fillMaxWidth()
+                .heightIn(min = dimens.tokenRowMinHeight)
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            Text(
-                text = stringResource(R.string.action_view_all_arrow),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+            TokenBadge(
+                tokenId = token.id,
+                symbol = token.symbol,
+                imageUrl = token.imageUrl,
+                size = sizes.tokenBadge,
             )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = token.name,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${token.symbol} • ${String.format(Locale.US, "%,.4f", token.holdingsAmount)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.widthIn(max = dimens.scaled(150f)),
+            ) {
+                if (hideBalance) {
+                    Text(
+                        text = "••••",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                } else {
+                    AutosizePriceText(
+                        priceUsd = token.holdingsValueUsd,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        textAlign = TextAlign.End,
+                    )
+                }
+                ChangeIndicatorText(
+                    changePct = token.change24hPct,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }
@@ -552,38 +629,47 @@ private fun PortfolioHeroSection(
 @Composable
 private fun HeroQuickAction(
     label: String,
-    symbol: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     testTag: String,
+    modifier: Modifier = Modifier,
 ) {
     val ext = CrypinTheme.colors
+    val spacing = CrypinTheme.spacing
+    val sizes = CrypinTheme.iconSizes
+    val haptic = LocalHapticFeedback.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+        modifier = modifier
+            .clip(RoundedCornerShape(CrypinTheme.dimens.cornerSmall))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            }
+            .padding(vertical = spacing.xs)
             .testTag(testTag),
     ) {
-        Surface(
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-            modifier = Modifier.size(48.dp),
+        Box(
+            modifier = Modifier
+                .size(sizes.touchTarget)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = symbol,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ext.heroTextPrimary,
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = ext.heroTextPrimary,
+                modifier = Modifier.size(sizes.glyph),
+            )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = ext.heroTextSecondary,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -632,28 +718,31 @@ fun TokenMarketRow(
     onClick: () -> Unit,
 ) {
     val ext = CrypinTheme.colors
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(dimens.cornerMedium),
         color = ext.cardTranslucent,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(dimens.cornerMedium))
             .clickable { onClick() }
             .testTag("token_row_${token.id}"),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .heightIn(min = dimens.tokenRowMinHeight)
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             TokenBadge(
                 tokenId = token.id,
                 symbol = token.symbol,
                 imageUrl = token.imageUrl,
-                size = 42.dp,
+                size = CrypinTheme.iconSizes.tokenBadge,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -681,12 +770,18 @@ fun TokenMarketRow(
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.widthIn(max = dimens.scaled(150f)),
+            ) {
                 SplitDecimalPrice(
                     priceUsd = token.priceUsd,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
-                ChangeIndicatorText(changePct = token.change24hPct)
+                ChangeIndicatorText(
+                    changePct = token.change24hPct,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         }
     }

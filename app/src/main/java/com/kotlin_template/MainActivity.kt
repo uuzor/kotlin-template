@@ -348,6 +348,8 @@ private fun CrypinRoot(
                                     viewModel.runSafetyCheck(addr, switchToTab = true)
                                 },
                                 onDismissClipboard = viewModel::dismissClipboardBanner,
+                                onRefreshMarkets = viewModel::refreshMarkets,
+                                onShowMessage = viewModel::setMessage,
                             )
 
                             MainTab.MARKETS -> MarketsScreen(
