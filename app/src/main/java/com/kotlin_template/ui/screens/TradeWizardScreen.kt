@@ -1,4 +1,5 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.components.AppIcon
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -66,7 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -113,6 +116,7 @@ fun TradeWizardScreen(
 ) {
     val context = LocalContext.current
     val ext = CrypinTheme.colors
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     var currentStep by remember(initialStep) { mutableStateOf(initialStep) }
@@ -174,55 +178,50 @@ fun TradeWizardScreen(
                 .fillMaxSize()
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(start = CrypinTheme.dimens.screenHorizontalPadding, end = CrypinTheme.dimens.screenHorizontalPadding, top = CrypinTheme.spacing.sm, bottom = CrypinTheme.spacing.xl + CrypinTheme.spacing.md),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Top bar + Mode title
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                when (currentStep) {
-                                    TradeWizardStep.SELECT_TOKEN, TradeWizardStep.RECEIPT -> onBack()
-                                    TradeWizardStep.ENTER_AMOUNT -> currentStep = TradeWizardStep.SELECT_TOKEN
-                                    TradeWizardStep.CONFIRM -> currentStep = TradeWizardStep.ENTER_AMOUNT
-                                }
+                    AppIcon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        containerSize = CrypinTheme.iconSizes.containerSmall,
+                        backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        onClick = {
+                            when (currentStep) {
+                                TradeWizardStep.SELECT_TOKEN, TradeWizardStep.RECEIPT -> onBack()
+                                TradeWizardStep.ENTER_AMOUNT -> currentStep = TradeWizardStep.SELECT_TOKEN
+                                TradeWizardStep.CONFIRM -> currentStep = TradeWizardStep.ENTER_AMOUNT
                             }
-                            .testTag("wizard_back_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                    }
+                        },
+                        testTag = "wizard_back_button",
+                    )
 
                     Text(
                         text = "${mode.label} Flow",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.weight(1f),
                     )
 
-                    Spacer(modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.size(CrypinTheme.iconSizes.containerSmall))
                 }
             }
 
             // Centered Step Progress Bar (chip-free)
             item {
                 Column(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -246,7 +245,7 @@ fun TradeWizardScreen(
                 TradeWizardStep.SELECT_TOKEN -> {
                     item {
                         SingleChoiceSegmentedButtonRow(
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         ) {
                             TradeWizardMode.entries.forEachIndexed { index, m ->
                                 SegmentedButton(
@@ -269,7 +268,7 @@ fun TradeWizardScreen(
 
                     item {
                         Column(
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             OutlinedTextField(
@@ -324,7 +323,7 @@ fun TradeWizardScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 560.dp)
+                                .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                                 .clip(RoundedCornerShape(18.dp))
                                 .clickable {
                                     selectedTokenId = item.id
@@ -391,7 +390,7 @@ fun TradeWizardScreen(
                             shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -508,7 +507,7 @@ fun TradeWizardScreen(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -600,7 +599,7 @@ fun TradeWizardScreen(
                             shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 560.dp)
+                                .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                                 .heightIn(min = 52.dp)
                                 .testTag("wizard_to_confirm_button"),
                         ) {
@@ -618,7 +617,7 @@ fun TradeWizardScreen(
                                 1.dp,
                                 if (isFlaggedToken) ext.loss else MaterialTheme.colorScheme.outline,
                             ),
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -762,6 +761,7 @@ fun TradeWizardScreen(
                     item {
                         Button(
                             onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 val fromId = primaryToken.id
                                 val toId = counterToken.id
                                 onExecuteConfirmedTrade(
@@ -782,7 +782,7 @@ fun TradeWizardScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 560.dp)
+                                .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                                 .heightIn(min = 54.dp)
                                 .testTag("wizard_confirm_sign_button"),
                         ) {
@@ -801,7 +801,7 @@ fun TradeWizardScreen(
                             shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         ) {
                             Column(
                                 modifier = Modifier.padding(20.dp),
@@ -874,7 +874,7 @@ fun TradeWizardScreen(
 
             item {
                 DataAttributionFooter(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 )
             }
         }

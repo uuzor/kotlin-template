@@ -1,4 +1,9 @@
 package com.kotlin_template.ui.screens
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import com.kotlin_template.ui.components.AppIcon
+import com.kotlin_template.ui.components.EmptyState
+import com.kotlin_template.ui.components.AutosizeText
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -128,7 +133,7 @@ fun SwapTabScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("swap_screen"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = CrypinTheme.dimens.screenHorizontalPadding, end = CrypinTheme.dimens.screenHorizontalPadding, top = CrypinTheme.spacing.sm, bottom = CrypinTheme.dimens.mainBottomContentPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -136,7 +141,7 @@ fun SwapTabScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -190,7 +195,7 @@ fun SwapTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -370,7 +375,7 @@ fun SwapTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -470,7 +475,7 @@ fun SwapTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -541,7 +546,7 @@ fun SwapTabScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                     .heightIn(min = 54.dp)
                     .testTag("swap_submit_button"),
             ) {
@@ -556,7 +561,7 @@ fun SwapTabScreen(
             DataAttributionFooter(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             )
         }
     }
@@ -728,7 +733,7 @@ fun PortfolioTabScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("portfolio_screen"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = CrypinTheme.dimens.screenHorizontalPadding, end = CrypinTheme.dimens.screenHorizontalPadding, top = CrypinTheme.spacing.sm, bottom = CrypinTheme.dimens.mainBottomContentPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -736,17 +741,21 @@ fun PortfolioTabScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = stringResource(R.string.portfolio_title),
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    softWrap = false,
                 )
-                SplitDecimalPrice(
-                    priceUsd = state.portfolioTotalUsd,
-                    style = MaterialTheme.typography.headlineMedium,
+                AutosizeText(
+                    text = formatUsd(state.portfolioTotalUsd),
+                    style = MaterialTheme.typography.displayLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -792,7 +801,7 @@ fun PortfolioTabScreen(
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                     .testTag("portfolio_subtab_selector"),
             ) {
                 PortfolioSubTab.entries.forEachIndexed { index, tab ->
@@ -813,6 +822,15 @@ fun PortfolioTabScreen(
 
         when (subTab) {
             PortfolioSubTab.HOLDINGS -> {
+                if (holdings.isEmpty()) {
+                    item {
+                        EmptyState(
+                            title = "No holdings yet",
+                            message = "Buy or deposit a token and it will appear here.",
+                            modifier = Modifier.widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                        )
+                    }
+                }
                 items(holdings, key = { "holding_${it.id}" }) { token ->
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -820,7 +838,7 @@ fun PortfolioTabScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp)
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                             .clip(RoundedCornerShape(18.dp))
                             .clickable { onOpenToken(token.id) }
                             .testTag("portfolio_row_${token.id}"),
@@ -836,7 +854,7 @@ fun PortfolioTabScreen(
                                 tokenId = token.id,
                                 symbol = token.symbol,
                                 imageUrl = token.imageUrl,
-                                size = 42.dp,
+                                size = CrypinTheme.iconSizes.tokenBadge,
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -878,11 +896,11 @@ fun PortfolioTabScreen(
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp)
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                             .heightIn(min = 48.dp)
                             .testTag("portfolio_export_csv_button"),
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                         Spacer(modifier = Modifier.size(8.dp))
                         Text("Export All Receipts CSV (Biometric)")
                     }
@@ -894,7 +912,7 @@ fun PortfolioTabScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -964,7 +982,7 @@ fun PortfolioTabScreen(
             DataAttributionFooter(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             )
         }
     }
@@ -993,7 +1011,7 @@ fun WalletAdapterTabScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .testTag("wallet_adapter_screen"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = CrypinTheme.dimens.screenHorizontalPadding, end = CrypinTheme.dimens.screenHorizontalPadding, top = CrypinTheme.spacing.sm, bottom = CrypinTheme.dimens.mainBottomContentPadding + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1001,7 +1019,7 @@ fun WalletAdapterTabScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Text(
                     text = stringResource(R.string.wallet_hub_title),
@@ -1025,7 +1043,7 @@ fun WalletAdapterTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -1071,7 +1089,7 @@ fun WalletAdapterTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -1087,7 +1105,14 @@ fun WalletAdapterTabScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
-                        Icon(Icons.Rounded.Widgets, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        AppIcon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            glyphSize = CrypinTheme.iconSizes.glyphInline,
+                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                     Text(
                         text = stringResource(R.string.widget_description),
@@ -1110,7 +1135,7 @@ fun WalletAdapterTabScreen(
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Icon(Icons.Rounded.Mic, contentDescription = stringResource(R.string.wallet_voice_ask_cta), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Mic, contentDescription = stringResource(R.string.wallet_voice_ask_cta), modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                         }
                     }
 
@@ -1120,7 +1145,13 @@ fun WalletAdapterTabScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        AppIcon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            glyphSize = CrypinTheme.iconSizes.glyphInline,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                         Text(
                             text = "${stringResource(R.string.wallet_biometric_title)}: ${if (biometricReady) "Ready (Strong / Credential)" else "Device lock fallback"}",
                             style = MaterialTheme.typography.bodySmall,
@@ -1131,7 +1162,13 @@ fun WalletAdapterTabScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        AppIcon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            glyphSize = CrypinTheme.iconSizes.glyphInline,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                         Text(
                             text = "Guard & RWA Alerts: ${if (notificationsReady) "Notifications Enabled" else "Configure in Guard Hub"}",
                             style = MaterialTheme.typography.bodySmall,
@@ -1146,7 +1183,7 @@ fun WalletAdapterTabScreen(
                             .heightIn(min = 48.dp)
                             .testTag("wallet_open_guard_hub"),
                     ) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                         Spacer(modifier = Modifier.size(8.dp))
                         Text("Open Holder Guard & Alerts Hub")
                     }
@@ -1161,7 +1198,7 @@ fun WalletAdapterTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -1229,7 +1266,7 @@ fun WalletAdapterTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -1331,7 +1368,7 @@ fun WalletAdapterTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                     .heightIn(min = 48.dp)
                     .testTag("replay_onboarding_button"),
             ) {

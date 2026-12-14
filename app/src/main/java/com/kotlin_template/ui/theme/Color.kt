@@ -18,7 +18,7 @@ val EmeraldContainer = Color(0xFF103425)
 
 val TextPrimaryDark = Color(0xFFFFFFFF)
 val TextSecondaryDark = Color(0xFF8C9792)
-val TextTertiaryDark = Color(0xFF5D6763)
+val TextTertiaryDark = Color(0xFF87958E)
 
 // Light Palette (Clean Mint-Alabaster)
 val LightBg = Color(0xFFF6F8F7)
@@ -30,12 +30,12 @@ val LightBorder = Color(0xFFDCE4E0)
 
 val LightEmeraldGlowDeep = Color(0xFFCDEEE0)
 val LightEmeraldGlowMid = Color(0xFFDFF6EC)
-val LightEmeraldAccent = Color(0xFF10B96B)
+val LightEmeraldAccent = Color(0xFF087F5B)
 val LightEmeraldContainer = Color(0xFFD9F7E8)
 
 val TextPrimaryLight = Color(0xFF0C1210)
 val TextSecondaryLight = Color(0xFF5F6B66)
-val TextTertiaryLight = Color(0xFF8E9994)
+val TextTertiaryLight = Color(0xFF55635C)
 
 // Shared Semantic & Token Colors
 val GainGreen = Color(0xFF22C574)

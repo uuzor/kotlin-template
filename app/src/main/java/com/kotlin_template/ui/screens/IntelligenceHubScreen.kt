@@ -1,4 +1,5 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.components.AppIcon
 
 import android.Manifest
 import androidx.activity.compose.BackHandler
@@ -126,7 +127,7 @@ fun IntelligenceHubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(start = CrypinTheme.dimens.screenHorizontalPadding, end = CrypinTheme.dimens.screenHorizontalPadding, top = CrypinTheme.spacing.sm, bottom = CrypinTheme.spacing.xl + CrypinTheme.spacing.md),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -135,72 +136,50 @@ fun IntelligenceHubScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
+                        .heightIn(max = CrypinTheme.dimens.headerHeight),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable { onBack() }
-                            .testTag("intel_back_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                            )
-                        }
-                    }
-
+                    AppIcon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        containerSize = CrypinTheme.iconSizes.containerSmall,
+                        backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        onClick = onBack,
+                        testTag = "intel_back_button",
+                    )
                     Text(
                         text = stringResource(R.string.intel_hub_title),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = CrypinTheme.spacing.sm),
                     )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable { onVoiceAsk() }
-                                .testTag("intel_voice_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Mic,
-                                    contentDescription = "Voice Assistant",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable { onOpenQrScanner() }
-                                .testTag("intel_qr_button"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.QrCodeScanner,
-                                    contentDescription = "Scan QR",
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                )
-                            }
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.xs)) {
+                        AppIcon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "Voice Assistant",
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = onVoiceAsk,
+                            testTag = "intel_voice_button",
+                        )
+                        AppIcon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = "Scan QR",
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = onOpenQrScanner,
+                            testTag = "intel_qr_button",
+                        )
                     }
                 }
             }
@@ -210,7 +189,7 @@ fun IntelligenceHubScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 ) {
                     Row(
                         modifier = Modifier
@@ -278,7 +257,7 @@ fun IntelligenceHubScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     ) {
                         Row(
                             modifier = Modifier
@@ -363,7 +342,7 @@ fun IntelligenceHubScreen(
                 DataAttributionFooter(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 )
             }
         }
@@ -385,7 +364,7 @@ fun ClipboardAlertBanner(
         border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 560.dp)
+            .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
             .testTag("clipboard_alert_banner"),
     ) {
         Row(
@@ -460,7 +439,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.holderGuardTabItems(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -556,7 +535,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.holderGuardTabItems(
             border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -645,7 +624,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.safetyCheckTabItems(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(

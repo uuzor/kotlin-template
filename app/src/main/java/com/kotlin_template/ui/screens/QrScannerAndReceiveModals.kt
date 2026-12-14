@@ -1,4 +1,5 @@
 package com.kotlin_template.ui.screens
+import com.kotlin_template.ui.components.AppIcon
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -123,34 +124,29 @@ fun QrScannerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { onBack() }
-                        .testTag("qr_back_button"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                }
+                AppIcon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    containerSize = CrypinTheme.iconSizes.containerSmall,
+                    backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    onClick = onBack,
+                    testTag = "qr_back_button",
+                )
                 Text(
                     text = stringResource(R.string.qr_scanner_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(modifier = Modifier.size(48.dp))
+                Spacer(modifier = Modifier.size(CrypinTheme.iconSizes.containerSmall))
             }
 
             Surface(
@@ -159,7 +155,7 @@ fun QrScannerScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
                     .weight(1f),
             ) {
                 if (hasPermission) {
@@ -212,7 +208,7 @@ fun QrScannerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 560.dp),
+                    .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
@@ -273,7 +269,7 @@ fun QrScannerScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -331,7 +327,7 @@ fun QrScannerScreen(
                 DataAttributionFooter(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                 )
             }
         }

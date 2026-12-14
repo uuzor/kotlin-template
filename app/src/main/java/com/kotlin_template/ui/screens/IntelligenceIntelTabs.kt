@@ -101,7 +101,7 @@ fun LazyListScope.exitPlannerTabItems(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(
@@ -267,7 +267,7 @@ fun LazyListScope.exitPlannerTabItems(
                         .weight(1f)
                         .heightIn(min = 48.dp),
                 ) {
-                    Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                     Spacer(modifier = Modifier.size(6.dp))
                     Text("Widget")
                 }
@@ -298,7 +298,7 @@ fun LazyListScope.rwaDivergenceTabItems(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -319,7 +319,7 @@ fun LazyListScope.rwaDivergenceTabItems(
                     Text("↻ Sync")
                 }
                 OutlinedButton(onClick = onShowWidgetPreview, shape = RoundedCornerShape(50)) {
-                    Icon(Icons.Rounded.Widgets, contentDescription = "Widget", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Widgets, contentDescription = "Widget", modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                 }
             }
         }
@@ -338,7 +338,7 @@ fun LazyListScope.rwaDivergenceTabItems(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -419,7 +419,7 @@ fun LazyListScope.rwaDivergenceTabItems(
                             onClick = { onTestDivergenceAlert(item) },
                             shape = RoundedCornerShape(50),
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = "Push Alert", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = "Push Alert", modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                         }
                         Button(
                             onClick = { onTradeRwaSpread(item) },
@@ -446,7 +446,7 @@ fun LazyListScope.smartMoneyTabItems(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
         ) {
             Text(
                 text = "Smart Money Signals — Observational on-chain activity on top traders for tokens you hold. Not investment or copy-trading advice.",
@@ -467,7 +467,7 @@ fun LazyListScope.smartMoneyTabItems(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp),
+                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -524,7 +524,7 @@ fun LazyListScope.smartMoneyTabItems(
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                         Spacer(modifier = Modifier.size(6.dp))
                         Text("Share Card")
                     }
@@ -532,7 +532,7 @@ fun LazyListScope.smartMoneyTabItems(
                         onClick = { onTestSmartMoneyAlert(signal) },
                         shape = RoundedCornerShape(50),
                     ) {
-                        Icon(Icons.Rounded.NotificationsActive, contentDescription = "Push Alert", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = "Push Alert", modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline))
                     }
                     Button(
                         onClick = { onOpenToken(signal.tokenId) },

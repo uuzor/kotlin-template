@@ -300,6 +300,7 @@ private fun DashboardTopBar(
     val dimens = CrypinTheme.dimens
     val spacing = CrypinTheme.spacing
     val sizes = CrypinTheme.iconSizes
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -351,7 +352,10 @@ private fun DashboardTopBar(
                 containerSize = sizes.containerSmall,
                 backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tint = MaterialTheme.colorScheme.onBackground,
-                onClick = onToggleTheme,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onToggleTheme()
+                },
                 testTag = "dashboard_theme_toggle",
             )
             AppIcon(
