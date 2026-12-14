@@ -7,8 +7,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import kotlin.math.min
 
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
@@ -79,6 +84,15 @@ val LocalCrypinColors = staticCompositionLocalOf { DarkExtendedColors }
 object CrypinTheme {
     val colors: CrypinExtendedColors
         @Composable get() = LocalCrypinColors.current
+
+    val spacing: CrypinSpacing
+        @Composable get() = LocalCrypinSpacing.current
+
+    val dimens: CrypinDimens
+        @Composable get() = LocalCrypinDimens.current
+
+    val iconSizes: CrypinIconSizes
+        @Composable get() = LocalCrypinIconSizes.current
 }
 
 private val CrypinDarkColorScheme = darkColorScheme(
@@ -148,7 +162,23 @@ fun KotlinTemplateTheme(
     val colorScheme = if (isDark) CrypinDarkColorScheme else CrypinLightColorScheme
     val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors
 
-    CompositionLocalProvider(LocalCrypinColors provides extendedColors) {
+    // Responsive design tokens + capped font scaling (max 1.15) so large
+    // system font settings cannot break layouts.
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    val dimens = remember(widthDp) { CrypinDimens.calculate(widthDp) }
+    val iconSizes = remember(dimens.scale) { CrypinIconSizes(dimens.scale) }
+    val density = LocalDensity.current
+    val cappedDensity = remember(density.density, density.fontScale) {
+        Density(density.density, fontScale = min(density.fontScale, 1.15f))
+    }
+
+    CompositionLocalProvider(
+        LocalCrypinColors provides extendedColors,
+        LocalCrypinSpacing provides dimens.spacing,
+        LocalCrypinDimens provides dimens,
+        LocalCrypinIconSizes provides iconSizes,
+        LocalDensity provides cappedDensity,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
