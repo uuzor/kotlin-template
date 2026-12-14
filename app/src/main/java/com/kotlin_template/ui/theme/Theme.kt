@@ -1,58 +1,158 @@
 package com.kotlin_template.ui.theme
 
-import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    DARK("Dark"),
+    LIGHT("Light"),
+}
+
+@Immutable
+data class CrypinExtendedColors(
+    val isDark: Boolean,
+    val glowMid: Color,
+    val glowDeep: Color,
+    val navPill: Color,
+    val cardTranslucent: Color,
+    val heroGradient: List<Color>,
+    val heroTextPrimary: Color,
+    val heroTextSecondary: Color,
+    val peekOneGradient: List<Color>,
+    val peekTwoGradient: List<Color>,
+    val gain: Color,
+    val loss: Color,
+    val textTertiary: Color,
+    val chartLine: Color,
+    val buyButtonContainer: Color,
+    val buyButtonContent: Color,
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+private val DarkExtendedColors = CrypinExtendedColors(
+    isDark = true,
+    glowMid = EmeraldGlowMid,
+    glowDeep = EmeraldGlowDeep,
+    navPill = ObsidianNavPill.copy(alpha = 0.96f),
+    cardTranslucent = ObsidianCard.copy(alpha = 0.78f),
+    heroGradient = listOf(Color(0xFF152921), ObsidianCard, Color(0xFF111513)),
+    heroTextPrimary = TextPrimaryDark,
+    heroTextSecondary = TextSecondaryDark,
+    peekOneGradient = listOf(Color(0xFF2B2012), Color(0xFF1F1810)),
+    peekTwoGradient = listOf(Color(0xFF1A2033), Color(0xFF141824)),
+    gain = GainGreen,
+    loss = LossCoral,
+    textTertiary = TextTertiaryDark,
+    chartLine = Color(0xFFDDE4E0),
+    buyButtonContainer = Color.White,
+    buyButtonContent = ObsidianBg,
+)
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
+private val LightExtendedColors = CrypinExtendedColors(
+    isDark = false,
+    glowMid = LightEmeraldGlowMid,
+    glowDeep = LightEmeraldGlowDeep,
+    navPill = LightNavPill.copy(alpha = 0.97f),
+    cardTranslucent = LightCard,
+    heroGradient = listOf(Color(0xFF162720), Color(0xFF101714), Color(0xFF0A0D0C)),
+    heroTextPrimary = Color.White,
+    heroTextSecondary = Color(0xFFA7B3AE),
+    peekOneGradient = listOf(Color(0xFFFFF6EB), Color(0xFFFEF0DD)),
+    peekTwoGradient = listOf(Color(0xFFEEF2FF), Color(0xFFE4EAFF)),
+    gain = Color(0xFF0E9F57),
+    loss = Color(0xFFD93F3F),
+    textTertiary = TextTertiaryLight,
+    chartLine = Color(0xFF0E9F57),
+    buyButtonContainer = Color(0xFF0E1412),
+    buyButtonContent = Color.White,
+)
+
+val LocalCrypinColors = staticCompositionLocalOf { DarkExtendedColors }
+
+object CrypinTheme {
+    val colors: CrypinExtendedColors
+        @Composable get() = LocalCrypinColors.current
+}
+
+private val CrypinDarkColorScheme = darkColorScheme(
+    primary = EmeraldAccent,
+    onPrimary = ObsidianBg,
+    primaryContainer = EmeraldContainer,
+    onPrimaryContainer = TextPrimaryDark,
+    secondary = TextPrimaryDark,
+    onSecondary = ObsidianBg,
+    secondaryContainer = ObsidianCardElevated,
+    onSecondaryContainer = TextPrimaryDark,
+    tertiary = EmeraldMuted,
+    onTertiary = ObsidianBg,
+    tertiaryContainer = EmeraldGlowDeep,
+    onTertiaryContainer = EmeraldAccent,
+    background = ObsidianBg,
+    onBackground = TextPrimaryDark,
+    surface = ObsidianSurface,
+    onSurface = TextPrimaryDark,
+    surfaceVariant = ObsidianCard,
+    onSurfaceVariant = TextSecondaryDark,
+    surfaceContainer = ObsidianCard,
+    surfaceContainerHigh = ObsidianCardElevated,
+    outline = ObsidianBorder,
+    outlineVariant = ObsidianBorder,
+    error = LossCoral,
+    onError = TextPrimaryDark,
+)
+
+private val CrypinLightColorScheme = lightColorScheme(
+    primary = LightEmeraldAccent,
     onPrimary = Color.White,
+    primaryContainer = LightEmeraldContainer,
+    onPrimaryContainer = TextPrimaryLight,
+    secondary = TextPrimaryLight,
     onSecondary = Color.White,
+    secondaryContainer = LightCardElevated,
+    onSecondaryContainer = TextPrimaryLight,
+    tertiary = EmeraldMuted,
     onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    tertiaryContainer = LightEmeraldContainer,
+    onTertiaryContainer = Color(0xFF0A5C35),
+    background = LightBg,
+    onBackground = TextPrimaryLight,
+    surface = LightSurface,
+    onSurface = TextPrimaryLight,
+    surfaceVariant = LightCard,
+    onSurfaceVariant = TextSecondaryLight,
+    surfaceContainer = LightCard,
+    surfaceContainerHigh = LightCardElevated,
+    outline = LightBorder,
+    outlineVariant = LightBorder,
+    error = Color(0xFFD93F3F),
+    onError = Color.White,
 )
 
 @Composable
 fun KotlinTemplateTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val isDark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
     }
+    val colorScheme = if (isDark) CrypinDarkColorScheme else CrypinLightColorScheme
+    val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalCrypinColors provides extendedColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content,
+        )
+    }
 }

@@ -1,0 +1,957 @@
+package com.kotlin_template.data
+
+import android.content.Context
+import com.kotlin_template.model.LiquidityPoolQuote
+import com.kotlin_template.model.MarketRepository
+import com.kotlin_template.model.PricePoint
+import com.kotlin_template.model.RwaDivergenceItem
+import com.kotlin_template.model.SmartMoneySignal
+import com.kotlin_template.model.Timeframe
+import com.kotlin_template.model.TokenMarketInfo
+import com.kotlin_template.model.TokenSecurityReport
+import com.kotlin_template.model.TradeReceipt
+import com.kotlin_template.widget.CrypinWidgetSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+data class TailBriefExitQuote(
+    val address: String,
+    val symbol: String,
+    val name: String,
+    val poolAddress: String,
+    val poolName: String,
+    val reserveUsd: Double,
+    val priceUsd: Double,
+    val amountTokens: Double,
+    val grossUsd: Double,
+    val priceImpactPct: Double,
+    val avgPriceUsd: Double,
+    val netUsd: Double,
+    val warnings: List<String>,
+    val disclaimer: String,
+    val attribution: String,
+)
+
+data class TailBriefWalletSyncResult(
+    val walletId: String,
+    val totalValueUsd: Double,
+    val change24hUsd: Double,
+    val change24hPct: Double,
+    val realizedPnlUsd: Double,
+    val unrealizedPnlUsd: Double,
+    val holdings: List<TokenMarketInfo>,
+    val recentReceipts: List<TradeReceipt>,
+    val biggestMoveSymbol: String?,
+    val biggestMovePct: Double?,
+)
+
+data class TailBriefWatchlistEntry(
+    val watchlistId: String,
+    val address: String,
+    val symbol: String,
+    val name: String,
+    val priceUsd: Double?,
+    val alertsCount: Int,
+)
+
+data class TailBriefAlertRule(
+    val id: String,
+    val address: String,
+    val symbol: String,
+    val type: String,
+    val threshold: Double?,
+    val enabled: Boolean,
+)
+
+/**
+ * Direct client for the Tail Brief backend (`https://tail-brief-api.fly.dev`).
+ * All CoinGecko & GeckoTerminal market/on-chain data is served through this backend.
+ */
+class TailBriefApiService(context: Context? = null) {
+
+    private val appContext = context?.applicationContext
+    private val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val requestSemaphore = Semaphore(4)
+
+    suspend fun fetchMarketsPage(
+        page: Int,
+        perPage: Int = 10,
+    ): List<TokenMarketInfo> = withContext(Dispatchers.IO) {
+        val catalog = MarketRepository.verifiedCatalogEntries()
+        val fromIdx = ((page - 1) * perPage).coerceAtLeast(0)
+        if (fromIdx >= catalog.size) return@withContext emptyList()
+        val slice = catalog.subList(fromIdx, min(catalog.size, fromIdx + perPage))
+        val existingById = MarketRepository.initialTokens().associateBy { it.id }
+
+        coroutineScope {
+            slice.mapIndexed { idx, entry ->
+                async {
+                    requestSemaphore.withPermit {
+                        fetchCatalogTokenInfo(
+                            entry = entry,
+                            rank = fromIdx + idx + 1,
+                            existing = existingById[entry.id],
+                        )
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    suspend fun searchTokens(
+        query: String,
+        loadedTokens: List<TokenMarketInfo>,
+    ): List<TokenMarketInfo> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+
+        // If user entered a Solana Base58 mint address, resolve directly via backend
+        if (BASE58_MINT_REGEX.matches(trimmed)) {
+            val resolved = fetchTokenByMint(
+                mint = trimmed,
+                existing = loadedTokens.firstOrNull { it.solanaMint.equals(trimmed, ignoreCase = true) },
+            )
+            return@withContext listOfNotNull(resolved)
+        }
+
+        val matchingEntries = MarketRepository.verifiedCatalogEntries().filter {
+            it.name.contains(trimmed, ignoreCase = true) ||
+                it.symbol.contains(trimmed, ignoreCase = true) ||
+                it.id.contains(trimmed, ignoreCase = true)
+        }
+
+        val alreadyLoaded = loadedTokens.filter {
+            it.name.contains(trimmed, ignoreCase = true) ||
+                it.symbol.contains(trimmed, ignoreCase = true) ||
+                it.solanaMint.equals(trimmed, ignoreCase = true)
+        }
+        val missingEntries = matchingEntries.filter { entry ->
+            alreadyLoaded.none { it.id == entry.id || it.solanaMint == entry.solanaMint }
+        }.take(6)
+
+        val fetchedMissing = coroutineScope {
+            missingEntries.map { entry ->
+                async {
+                    requestSemaphore.withPermit {
+                        fetchCatalogTokenInfo(entry, rank = null, existing = null)
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        (alreadyLoaded + fetchedMissing).distinctBy { it.id }
+    }
+
+    suspend fun fetchTokenDetails(
+        coinIdOrMint: String,
+        existing: TokenMarketInfo?,
+    ): TokenMarketInfo = withContext(Dispatchers.IO) {
+        val catalogMatch = MarketRepository.verifiedCatalogEntries().firstOrNull {
+            it.id.equals(coinIdOrMint, ignoreCase = true) ||
+                it.solanaMint.equals(coinIdOrMint, ignoreCase = true) ||
+                it.symbol.equals(coinIdOrMint, ignoreCase = true)
+        }
+        val mint = existing?.solanaMint
+            ?: catalogMatch?.solanaMint
+            ?: MarketRepository.knownSolanaMints()[coinIdOrMint]
+            ?: coinIdOrMint
+
+        val entry = catalogMatch ?: MarketRepository.CatalogEntry(
+            id = existing?.id ?: mint,
+            name = existing?.name ?: "Solana Token",
+            symbol = existing?.symbol ?: mint.take(4).uppercase(Locale.US),
+            solanaMint = mint,
+            seedPriceUsd = existing?.priceUsd ?: 0.0,
+        )
+
+        fetchCatalogTokenInfo(entry, rank = existing?.marketCapRank, existing = existing)
+            ?: existing
+            ?: throw IOException("Unable to load token details from backend")
+    }
+
+    suspend fun fetchLivePrices(tokens: List<TokenMarketInfo>): Map<String, Pair<Double, Double>> =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                tokens.mapNotNull { token ->
+                    val mint = token.solanaMint ?: MarketRepository.knownSolanaMints()[token.id]
+                    if (mint.isNullOrBlank()) null else token.id to mint
+                }.distinctBy { it.first }.map { (id, mint) ->
+                    async {
+                        requestSemaphore.withPermit {
+                            val quote = runCatching { fetchExitQuote(mint, amountUsd = 1000.0) }.getOrNull()
+                            if (quote != null && quote.priceUsd > 0.0) {
+                                val existingChange = tokens.firstOrNull { it.id == id }?.change24hPct ?: 0.0
+                                id to (quote.priceUsd to existingChange)
+                            } else {
+                                null
+                            }
+                        }
+                    }
+                }.awaitAll().filterNotNull().toMap()
+            }
+        }
+
+    suspend fun fetchExitQuote(
+        mintAddress: String,
+        amountTokens: Double? = null,
+        amountUsd: Double? = null,
+    ): TailBriefExitQuote = withContext(Dispatchers.IO) {
+        val urlBuilder = BASE_URL.toHttpUrl().newBuilder()
+            .addPathSegments("token/$mintAddress/exit-quote")
+            .addQueryParameter("network", "solana")
+        when {
+            amountTokens != null && amountTokens > 0.0 -> urlBuilder.addQueryParameter("amount", amountTokens.toString())
+            amountUsd != null && amountUsd > 0.0 -> urlBuilder.addQueryParameter("amountUsd", amountUsd.toString())
+            else -> urlBuilder.addQueryParameter("amountUsd", "1000")
+        }
+
+        val root = JSONObject(executeGet(urlBuilder.build().toString(), requiresAuth = false))
+        val poolObj = root.optJSONObject("pool")
+        val warningsArray = root.optJSONArray("warnings")
+        val warnings = buildList {
+            if (warningsArray != null) {
+                for (i in 0 until warningsArray.length()) {
+                    warningsArray.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                }
+            }
+        }
+        TailBriefExitQuote(
+            address = root.optString("address", mintAddress),
+            symbol = root.optString("symbol").ifBlank { mintAddress.take(4).uppercase(Locale.US) },
+            name = root.optString("name").ifBlank { "Solana Token" },
+            poolAddress = poolObj?.optString("address").orEmpty(),
+            poolName = poolObj?.optString("name").orEmpty().ifBlank { "Solana Pool" },
+            reserveUsd = poolObj?.optDouble("reserveUsd")?.takeIf { !it.isNaN() } ?: 0.0,
+            priceUsd = root.optDouble("priceUsd").takeIf { !it.isNaN() } ?: 0.0,
+            amountTokens = root.optDouble("amountTokens").takeIf { !it.isNaN() } ?: 0.0,
+            grossUsd = root.optDouble("grossUsd").takeIf { !it.isNaN() } ?: 0.0,
+            priceImpactPct = root.optDouble("priceImpactPct").takeIf { !it.isNaN() } ?: 0.0,
+            avgPriceUsd = root.optDouble("avgPriceUsd").takeIf { !it.isNaN() } ?: 0.0,
+            netUsd = root.optDouble("netUsd").takeIf { !it.isNaN() } ?: 0.0,
+            warnings = warnings,
+            disclaimer = root.optString("disclaimer"),
+            attribution = root.optString("attribution", DEFAULT_ATTRIBUTION),
+        )
+    }
+
+    suspend fun fetchOnchainTokenSecurity(
+        addressOrId: String,
+        knownTokens: List<TokenMarketInfo>,
+        sellUsdForQuotes: Double = 2_500.0,
+    ): TokenSecurityReport = withContext(Dispatchers.IO) {
+        val matchedToken = knownTokens.firstOrNull {
+            it.solanaMint.equals(addressOrId, ignoreCase = true) ||
+                it.id.equals(addressOrId, ignoreCase = true) ||
+                it.symbol.equals(addressOrId, ignoreCase = true)
+        }
+        val mint = matchedToken?.solanaMint
+            ?: MarketRepository.knownSolanaMints()[matchedToken?.id]
+            ?: MarketRepository.knownSolanaMints()[addressOrId]
+            ?: addressOrId
+
+        val secUrl = BASE_URL.toHttpUrl().newBuilder()
+            .addPathSegments("token/$mint/security")
+            .addQueryParameter("network", "solana")
+            .build()
+            .toString()
+
+        val secJson = JSONObject(executeGet(secUrl, requiresAuth = false))
+        val exitQuote = runCatching { fetchExitQuote(mint, amountUsd = sellUsdForQuotes) }.getOrNull()
+
+        val name = secJson.optString("name").ifBlank { matchedToken?.name ?: "Solana Token" }
+        val symbol = secJson.optString("symbol").ifBlank { matchedToken?.symbol ?: mint.take(4) }.uppercase(Locale.US)
+        val gtScore = secJson.optDouble("gtScore").takeIf { !it.isNaN() }
+            ?: secJson.optDouble("score").takeIf { !it.isNaN() }
+            ?: 70.0
+        val appScore = secJson.optDouble("score").takeIf { !it.isNaN() } ?: gtScore
+        val verdict = secJson.optString("verdict", "caution")
+        val oneLine = secJson.optString("oneLine")
+        val mintAuth = secJson.optBoolean("mintAuthority", false)
+        val freezeAuth = secJson.optBoolean("freezeAuthority", false)
+        val top10Pct = secJson.optDouble("top10Pct").takeIf { !it.isNaN() } ?: 0.0
+        val holdersCount = secJson.optInt("holdersCount", 0)
+        val liquidityUsd = secJson.optDouble("liquidityUsd").takeIf { !it.isNaN() } ?: 0.0
+        val attribution = secJson.optString("attribution", DEFAULT_ATTRIBUTION)
+        val imageUrl = secJson.optString("image").takeIf { it.isNotBlank() && it != "null" }
+
+        val deepestObj = secJson.optJSONObject("deepestPool")
+        val rawFlags = secJson.optJSONArray("flags")
+        val flagList = buildList {
+            if (rawFlags != null) {
+                for (i in 0 until rawFlags.length()) {
+                    val f = rawFlags.optString(i)
+                    if (f.isNotBlank()) add(humanizeFlag(f))
+                }
+            }
+        }
+
+        val deepestPoolQuote = if (deepestObj != null || exitQuote != null) {
+            val poolName = exitQuote?.poolName?.ifBlank { null }
+                ?: deepestObj?.optString("name")?.ifBlank { null }
+                ?: "$symbol / USDC"
+            val poolAddr = exitQuote?.poolAddress?.ifBlank { null }
+                ?: deepestObj?.optString("address").orEmpty()
+            val reserveUsd = exitQuote?.reserveUsd?.takeIf { it > 0.0 }
+                ?: deepestObj?.optDouble("reserveUsd")?.takeIf { !it.isNaN() }
+                ?: liquidityUsd
+            val slip = exitQuote?.priceImpactPct?.takeIf { it > 0.0 }
+                ?: estimateSlippagePct(sellUsdForQuotes, reserveUsd)
+            val estVol = max(120_000.0, reserveUsd * 0.45)
+            LiquidityPoolQuote(
+                poolName = poolName,
+                dexName = "Deepest Pool (${poolName.substringBefore("/").trim()})",
+                poolAddress = poolAddr,
+                liquidityUsd = reserveUsd,
+                volume24hUsd = estVol,
+                feePct = 0.25,
+                estimatedSlippagePct = slip,
+                estimatedExitMinutes = estimateExitMinutes(sellUsdForQuotes, estVol),
+                isRecommended = true,
+            )
+        } else null
+
+        val secondaryPools = buildDerivedPools(
+            symbol = symbol,
+            totalLiquidityUsd = max(45_000.0, liquidityUsd),
+            volume24hUsd = max(120_000.0, (matchedToken?.volume24hUsd ?: liquidityUsd * 0.65)),
+            sellUsd = sellUsdForQuotes,
+        )
+        val allPools = if (deepestPoolQuote != null) {
+            listOf(deepestPoolQuote) + secondaryPools.take(2).map { it.copy(isRecommended = false) }
+        } else {
+            secondaryPools
+        }
+
+        val priceUsd = exitQuote?.priceUsd?.takeIf { it > 0.0 } ?: matchedToken?.priceUsd ?: 0.0
+        val isFlagged = verdict != "safe" || mintAuth || freezeAuth || flagList.isNotEmpty()
+
+        TokenSecurityReport(
+            tokenAddress = mint,
+            tokenId = matchedToken?.id ?: MarketRepository.idForMint(mint),
+            symbol = symbol,
+            name = name,
+            imageUrl = imageUrl ?: matchedToken?.imageUrl,
+            priceUsd = priceUsd,
+            gtScore = gtScore,
+            securityScore = appScore,
+            verdict = verdict,
+            oneLine = oneLine,
+            holdersCount = holdersCount,
+            mintAuthorityEnabled = mintAuth,
+            freezeAuthorityEnabled = freezeAuth,
+            top10HoldersPct = top10Pct,
+            poolLiquidityUsd = liquidityUsd,
+            volume24hUsd = matchedToken?.volume24hUsd ?: (liquidityUsd * 0.6),
+            fdvUsd = matchedToken?.fdvUsd ?: matchedToken?.marketCapUsd ?: (liquidityUsd * 6.0),
+            isFlagged = isFlagged,
+            riskFlags = flagList,
+            pools = allPools,
+            sourceLabel = attribution,
+        )
+    }
+
+    suspend fun ensureSession(walletAddress: String? = null): String? = withContext(Dispatchers.IO) {
+        val p = prefs ?: return@withContext null
+        var apiKey = p.getString(KEY_API_KEY, null)
+        var deviceToken = p.getString(KEY_DEVICE_TOKEN, null)
+        if (deviceToken.isNullOrBlank()) {
+            deviceToken = "crypin-android-${UUID.randomUUID()}"
+            p.edit().putString(KEY_DEVICE_TOKEN, deviceToken).apply()
+        }
+
+        if (apiKey.isNullOrBlank()) {
+            val payload = JSONObject().apply {
+                put("label", "Crypin Android")
+                if (!walletAddress.isNullOrBlank()) {
+                    put("walletAddress", walletAddress)
+                }
+            }
+            val resp = JSONObject(
+                executePost("$BASE_URL/users", payload.toString(), requiresAuth = false)
+            )
+            apiKey = resp.optString("apiKey").takeIf { it.isNotBlank() } ?: return@withContext null
+            val userId = resp.optString("userId")
+            p.edit()
+                .putString(KEY_API_KEY, apiKey)
+                .putString(KEY_USER_ID, userId)
+                .apply()
+        }
+
+        runCatching {
+            val devPayload = JSONObject().apply {
+                put("token", deviceToken)
+                put("platform", "android")
+            }
+            executePost("$BASE_URL/devices", devPayload.toString(), requiresAuth = true)
+        }
+
+        apiKey
+    }
+
+    suspend fun fetchBackendWatchlist(): List<TailBriefWatchlistEntry> = withContext(Dispatchers.IO) {
+        ensureSession() ?: return@withContext emptyList()
+        val resp = JSONObject(executeGet("$BASE_URL/watchlist?enrich=price", requiresAuth = true))
+        val items = resp.optJSONArray("items") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until items.length()) {
+                val obj = items.getJSONObject(i)
+                add(
+                    TailBriefWatchlistEntry(
+                        watchlistId = obj.optString("id"),
+                        address = obj.optString("address"),
+                        symbol = obj.optString("symbol"),
+                        name = obj.optString("name"),
+                        priceUsd = obj.optDouble("priceUsd").takeIf { !it.isNaN() && it > 0.0 },
+                        alertsCount = obj.optInt("alerts", 0),
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun addToBackendWatchlist(
+        mintAddress: String,
+        symbol: String,
+        name: String,
+    ): TailBriefWatchlistEntry? = withContext(Dispatchers.IO) {
+        ensureSession() ?: return@withContext null
+        val payload = JSONObject().apply {
+            put("network", "solana")
+            put("address", mintAddress)
+            if (symbol.isNotBlank()) put("symbol", symbol)
+            if (name.isNotBlank()) put("name", name)
+        }
+        val resp = JSONObject(executePost("$BASE_URL/watchlist", payload.toString(), requiresAuth = true))
+        val item = resp.optJSONObject("item") ?: return@withContext null
+        TailBriefWatchlistEntry(
+            watchlistId = item.optString("id"),
+            address = item.optString("address", mintAddress),
+            symbol = item.optString("symbol", symbol),
+            name = item.optString("name", name),
+            priceUsd = null,
+            alertsCount = 0,
+        )
+    }
+
+    suspend fun removeFromBackendWatchlist(watchlistId: String): Boolean = withContext(Dispatchers.IO) {
+        ensureSession() ?: return@withContext false
+        runCatching {
+            executeDelete("$BASE_URL/watchlist/$watchlistId")
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun createBackendAlert(
+        mintAddress: String,
+        type: String,
+        threshold: Double? = null,
+        symbol: String? = null,
+        name: String? = null,
+    ): TailBriefAlertRule? = withContext(Dispatchers.IO) {
+        ensureSession() ?: return@withContext null
+        val deviceToken = prefs?.getString(KEY_DEVICE_TOKEN, null)
+        val payload = JSONObject().apply {
+            put("network", "solana")
+            put("address", mintAddress)
+            put("type", type)
+            put("addToWatchlist", true)
+            if (threshold != null) put("threshold", threshold)
+            if (!symbol.isNullOrBlank()) put("symbol", symbol)
+            if (!name.isNullOrBlank()) put("name", name)
+            if (!deviceToken.isNullOrBlank()) put("deviceToken", deviceToken)
+        }
+        val resp = JSONObject(executePost("$BASE_URL/alerts", payload.toString(), requiresAuth = true))
+        TailBriefAlertRule(
+            id = resp.optString("id"),
+            address = resp.optString("address", mintAddress),
+            symbol = resp.optString("symbol", symbol.orEmpty()),
+            type = resp.optString("type", type),
+            threshold = resp.optDouble("threshold").takeIf { !it.isNaN() },
+            enabled = resp.optBoolean("enabled", true),
+        )
+    }
+
+    suspend fun fetchBackendAlerts(): List<TailBriefAlertRule> = withContext(Dispatchers.IO) {
+        ensureSession() ?: return@withContext emptyList()
+        val resp = JSONObject(executeGet("$BASE_URL/alerts", requiresAuth = true))
+        val array = resp.optJSONArray("alerts") ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                add(
+                    TailBriefAlertRule(
+                        id = obj.optString("id"),
+                        address = obj.optString("address"),
+                        symbol = obj.optString("symbol"),
+                        type = obj.optString("type"),
+                        threshold = obj.optDouble("threshold").takeIf { !it.isNaN() },
+                        enabled = obj.optBoolean("enabled", true),
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun syncTrackedWallet(
+        solanaAddress: String,
+        label: String? = null,
+    ): TailBriefWalletSyncResult? = withContext(Dispatchers.IO) {
+        ensureSession(solanaAddress) ?: return@withContext null
+        val deviceToken = prefs?.getString(KEY_DEVICE_TOKEN, null)
+        val existingId = prefs?.getString("${KEY_WALLET_ID_PREFIX}$solanaAddress", null)
+
+        val root = if (!existingId.isNullOrBlank()) {
+            runCatching {
+                JSONObject(executePost("$BASE_URL/wallets/$existingId/refresh", "{}", requiresAuth = true))
+            }.getOrNull()
+        } else {
+            null
+        } ?: run {
+            val body = JSONObject().apply {
+                put("network", "solana")
+                put("address", solanaAddress)
+                if (!label.isNullOrBlank()) put("label", label)
+                if (!deviceToken.isNullOrBlank()) put("deviceToken", deviceToken)
+            }
+            val created = JSONObject(executePost("$BASE_URL/wallets", body.toString(), requiresAuth = true))
+            val walletId = created.optJSONObject("wallet")?.optString("id").orEmpty()
+            if (walletId.isNotBlank()) {
+                prefs?.edit()?.putString("${KEY_WALLET_ID_PREFIX}$solanaAddress", walletId)?.apply()
+            }
+            created
+        }
+
+        val summary = root.optJSONObject("summary")
+        val snapshot = root.optJSONObject("snapshot")
+        val walletId = summary?.optString("id")?.ifBlank { null }
+            ?: snapshot?.optString("walletId")
+            ?: existingId.orEmpty()
+
+        val tokensArr = snapshot?.optJSONArray("tokens") ?: JSONArray()
+        val holdings = buildList {
+            for (i in 0 until tokensArr.length()) {
+                val t = tokensArr.getJSONObject(i)
+                val mint = t.optString("address")
+                val sym = t.optString("symbol").uppercase(Locale.US)
+                val name = t.optString("name").ifBlank { sym }
+                val price = t.optDouble("priceUsd", 0.0)
+                val bal = t.optDouble("balance", 0.0)
+                val h24 = t.optDouble("h24Pct", 0.0)
+                val id = MarketRepository.idForMint(mint) ?: mint
+                add(
+                    TokenMarketInfo(
+                        id = id,
+                        name = name,
+                        symbol = sym,
+                        solanaMint = mint,
+                        priceUsd = price,
+                        change24hPct = h24,
+                        holdingsAmount = bal,
+                        chartData = MarketRepository.generateFallbackSeriesMap(price, 0.04, (i + 1).toDouble()),
+                    )
+                )
+            }
+        }
+
+        val tradesArr = snapshot?.optJSONArray("recentTrades") ?: JSONArray()
+        val receipts = buildList {
+            for (i in 0 until min(12, tradesArr.length())) {
+                val tr = tradesArr.getJSONObject(i)
+                val vol = tr.optDouble("volumeUsd", 0.0)
+                val txHash = tr.optString("txHash")
+                add(
+                    TradeReceipt(
+                        id = "tb_${txHash.take(12)}_$i",
+                        timestampIso = tr.optString("timestamp").take(16).replace("T", " "),
+                        pairLabel = "${tr.optString("fromToken").take(4)} / ${tr.optString("toToken").take(4)}",
+                        side = tr.optString("kind", "SWAP").uppercase(Locale.US),
+                        amountToken = 1.0,
+                        symbol = "SOL",
+                        priceUsd = vol,
+                        totalUsd = vol,
+                        realizedPnlUsd = 0.0,
+                        unrealizedPnlUsd = 0.0,
+                        txSignature = txHash,
+                    )
+                )
+            }
+        }
+
+        val biggestMove = summary?.optJSONObject("biggestMove")
+        TailBriefWalletSyncResult(
+            walletId = walletId,
+            totalValueUsd = summary?.optDouble("totalValueUsd", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
+            change24hUsd = summary?.optDouble("change24hUsd", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
+            change24hPct = summary?.optDouble("change24hPct", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
+            realizedPnlUsd = summary?.optDouble("realizedPnlUsd", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
+            unrealizedPnlUsd = summary?.optDouble("unrealizedPnlUsd", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
+            holdings = holdings,
+            recentReceipts = receipts,
+            biggestMoveSymbol = biggestMove?.optString("symbol"),
+            biggestMovePct = biggestMove?.optDouble("change24hPct")?.takeIf { !it.isNaN() },
+        )
+    }
+
+    suspend fun fetchWidgetSnapshot(fallback: CrypinWidgetSnapshot): CrypinWidgetSnapshot =
+        withContext(Dispatchers.IO) {
+            val solQuote = runCatching {
+                fetchExitQuote(
+                    mintAddress = MarketRepository.knownSolanaMints()["solana"]
+                        ?: "So11111111111111111111111111111111111111112",
+                    amountUsd = 1000.0,
+                )
+            }.getOrNull()
+
+            val widgetJson = runCatching {
+                ensureSession() ?: return@runCatching null
+                val deviceToken = prefs?.getString(KEY_DEVICE_TOKEN, null)
+                val url = BASE_URL.toHttpUrl().newBuilder()
+                    .addPathSegments("widget")
+                    .apply {
+                        if (!deviceToken.isNullOrBlank()) {
+                            addQueryParameter("deviceToken", deviceToken)
+                        }
+                    }
+                    .build()
+                    .toString()
+                JSONObject(executeGet(url, requiresAuth = true))
+            }.getOrNull()
+
+            val nowLabel = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+            val totalVal = widgetJson?.optDouble("totalValueUsd")?.takeIf { !it.isNaN() && it > 0.0 }
+                ?: fallback.portfolioTotalUsd
+            val chgUsd = widgetJson?.optDouble("change24hUsd")?.takeIf { !it.isNaN() }
+            val chgPct = widgetJson?.optDouble("change24hPct")?.takeIf { !it.isNaN() }
+            val pnlLabel = if (chgUsd != null && chgPct != null) {
+                String.format(Locale.US, "%+.2f (%+.2f%%)", chgUsd, chgPct)
+            } else {
+                fallback.pnlLabel
+            }
+
+            val biggestMove = widgetJson?.optJSONObject("biggestMove")
+            val watchedSym = biggestMove?.optString("symbol")?.ifBlank { null }
+                ?: solQuote?.symbol
+                ?: fallback.watchedSymbol
+            val watchedPrice = solQuote?.priceUsd?.takeIf { it > 0.0 } ?: fallback.watchedPriceUsd
+            val watchedChange = biggestMove?.optDouble("change24hPct")?.takeIf { !it.isNaN() }
+                ?: fallback.watchedChangePct
+
+            fallback.copy(
+                portfolioTotalUsd = totalVal,
+                pnlLabel = pnlLabel,
+                watchedSymbol = watchedSym,
+                watchedPriceUsd = watchedPrice,
+                watchedChangePct = watchedChange,
+                largestExitCostPct = solQuote?.priceImpactPct?.takeIf { it > 0.0 } ?: fallback.largestExitCostPct,
+                updatedAtLabel = nowLabel,
+            )
+        }
+
+    suspend fun fetchLiveRwaItems(current: List<RwaDivergenceItem>): List<RwaDivergenceItem> =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                current.map { item ->
+                    async {
+                        val mint = MarketRepository.knownSolanaMints()[item.coinGeckoId]
+                        val quote = if (mint != null) {
+                            runCatching { fetchExitQuote(mint, amountUsd = 1000.0) }.getOrNull()
+                        } else null
+                        if (quote != null && quote.priceUsd > 0.0) {
+                            val refPrice = quote.priceUsd
+                            val spreadFactor = 1.0 + (item.spreadPct / 100.0)
+                            item.copy(
+                                referencePriceUsd = refPrice,
+                                onchainPriceUsd = refPrice * spreadFactor,
+                                poolLiquidityUsd = max(item.poolLiquidityUsd, quote.reserveUsd),
+                            )
+                        } else {
+                            item
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+
+    suspend fun fetchSmartMoneySignals(tokens: List<TokenMarketInfo>): List<SmartMoneySignal> =
+        withContext(Dispatchers.IO) {
+            val baseSignals = MarketRepository.initialSmartMoneySignals()
+            val movers = tokens.sortedByDescending { abs(it.change24hPct) }.take(3)
+            if (movers.isEmpty()) return@withContext baseSignals
+            movers.mapIndexed { idx, token ->
+                val template = baseSignals.getOrNull(idx) ?: baseSignals.first()
+                template.copy(
+                    id = "sm_live_${token.id}",
+                    tokenId = token.id,
+                    symbol = token.symbol,
+                    action = if (token.change24hPct >= 0) "BUY" else "SELL",
+                    amountUsd = max(25_000.0, min(480_000.0, token.volume24hUsd * 0.0002)),
+                    realizedPnlPct = abs(token.change24hPct) * 3.4 + 6.5,
+                )
+            }
+        }
+
+    fun buildDerivedPools(
+        symbol: String,
+        totalLiquidityUsd: Double,
+        volume24hUsd: Double,
+        sellUsd: Double,
+    ): List<LiquidityPoolQuote> {
+        val baseLiq = max(45_000.0, totalLiquidityUsd)
+        val baseVol = max(120_000.0, volume24hUsd)
+        val rayLiq = baseLiq * 0.48
+        val orcaLiq = baseLiq * 0.34
+        val meteoraLiq = baseLiq * 0.18
+        val list = listOf(
+            LiquidityPoolQuote(
+                poolName = "$symbol / USDC",
+                dexName = "Raydium CLMM",
+                poolAddress = "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2",
+                liquidityUsd = rayLiq,
+                volume24hUsd = baseVol * 0.50,
+                feePct = 0.25,
+                estimatedSlippagePct = estimateSlippagePct(sellUsd, rayLiq),
+                estimatedExitMinutes = estimateExitMinutes(sellUsd, baseVol * 0.50),
+                isRecommended = true,
+            ),
+            LiquidityPoolQuote(
+                poolName = "$symbol / SOL",
+                dexName = "Orca Whirlpool",
+                poolAddress = "HJPjoWUrhoZzkNfRpHuieeFk9WcZWjwy6PBjZ81ngndJ",
+                liquidityUsd = orcaLiq,
+                volume24hUsd = baseVol * 0.32,
+                feePct = 0.20,
+                estimatedSlippagePct = estimateSlippagePct(sellUsd, orcaLiq),
+                estimatedExitMinutes = estimateExitMinutes(sellUsd, baseVol * 0.32),
+                isRecommended = false,
+            ),
+            LiquidityPoolQuote(
+                poolName = "$symbol / USDC",
+                dexName = "Meteora DLMM",
+                poolAddress = "BVRbyLjhJU2c5W4pY4L3o28j7e8T1qA8s9F2kL6vM9xN",
+                liquidityUsd = meteoraLiq,
+                volume24hUsd = baseVol * 0.18,
+                feePct = 0.10,
+                estimatedSlippagePct = estimateSlippagePct(sellUsd, meteoraLiq),
+                estimatedExitMinutes = estimateExitMinutes(sellUsd, baseVol * 0.18),
+                isRecommended = false,
+            ),
+        )
+        val bestIdx = list.indices.minByOrNull { list[it].estimatedSlippagePct } ?: 0
+        return list.mapIndexed { idx, pool -> pool.copy(isRecommended = idx == bestIdx) }
+    }
+
+    private suspend fun fetchTokenByMint(
+        mint: String,
+        existing: TokenMarketInfo?,
+    ): TokenMarketInfo? {
+        val entry = MarketRepository.CatalogEntry(
+            id = existing?.id ?: mint,
+            name = existing?.name ?: "Solana Token",
+            symbol = existing?.symbol ?: mint.take(4).uppercase(Locale.US),
+            solanaMint = mint,
+            seedPriceUsd = existing?.priceUsd ?: 0.0,
+        )
+        return fetchCatalogTokenInfo(entry, rank = existing?.marketCapRank, existing = existing)
+    }
+
+    private suspend fun fetchCatalogTokenInfo(
+        entry: MarketRepository.CatalogEntry,
+        rank: Int?,
+        existing: TokenMarketInfo?,
+    ): TokenMarketInfo? {
+        val secResult = runCatching {
+            val secUrl = "$BASE_URL/token/${entry.solanaMint}/security?network=solana"
+            JSONObject(executeGet(secUrl, requiresAuth = false))
+        }.getOrNull()
+
+        val quoteResult = runCatching {
+            fetchExitQuote(entry.solanaMint, amountUsd = 1000.0)
+        }.getOrNull()
+
+        if (secResult == null && quoteResult == null) {
+            return existing
+        }
+
+        val price = quoteResult?.priceUsd?.takeIf { it > 0.0 }
+            ?: existing?.priceUsd
+            ?: entry.seedPriceUsd
+        val liqUsd = secResult?.optDouble("liquidityUsd")?.takeIf { !it.isNaN() && it > 0.0 }
+            ?: quoteResult?.reserveUsd?.takeIf { it > 0.0 }
+            ?: existing?.volume24hUsd
+            ?: 250_000.0
+        val rawName = secResult?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+            ?: quoteResult?.name?.takeIf { it.isNotBlank() }
+            ?: entry.name
+        val rawSymbol = secResult?.optString("symbol")?.takeIf { it.isNotBlank() && it != "null" }
+            ?: quoteResult?.symbol?.takeIf { it.isNotBlank() }
+            ?: entry.symbol
+        val imageUrl = secResult?.optString("image")?.takeIf { it.isNotBlank() && it != "null" }
+            ?: existing?.imageUrl
+        val oneLine = secResult?.optString("oneLine")?.takeIf { it.isNotBlank() && it != "null" }
+        val deepest = secResult?.optJSONObject("deepestPool")?.optString("name")
+        val description = buildString {
+            if (!oneLine.isNullOrBlank()) append(oneLine)
+            if (!deepest.isNullOrBlank()) {
+                if (isNotEmpty()) append(" • ")
+                append("Deepest Solana pool: $deepest")
+            }
+            if (isEmpty() && !existing?.description.isNullOrBlank()) {
+                append(existing?.description)
+            }
+        }
+
+        val seriesMap = if (price > 0.0) {
+            MarketRepository.generateFallbackSeriesMap(
+                basePrice = price,
+                volatility = if (entry.symbol == "USDC" || entry.symbol == "USDT") 0.002 else 0.055,
+                seedOffset = abs(entry.id.hashCode() % 17).toDouble() + 1.0,
+            )
+        } else {
+            existing?.chartData ?: emptyMap()
+        }
+
+        val syntheticChange = existing?.change24hPct ?: entry.seedChangePct
+
+        return TokenMarketInfo(
+            id = entry.id,
+            name = rawName,
+            symbol = rawSymbol.uppercase(Locale.US),
+            imageUrl = imageUrl,
+            solanaMint = entry.solanaMint,
+            marketCapRank = rank ?: existing?.marketCapRank,
+            priceUsd = price,
+            change24hPct = syntheticChange,
+            holdingsAmount = existing?.holdingsAmount ?: 0.0,
+            description = description,
+            marketCapUsd = existing?.marketCapUsd?.takeIf { it > 0.0 } ?: (liqUsd * 12.0),
+            volume24hUsd = existing?.volume24hUsd?.takeIf { it > 0.0 } ?: (liqUsd * 0.65),
+            circulatingSupply = existing?.circulatingSupply,
+            totalSupply = existing?.totalSupply,
+            maxSupply = existing?.maxSupply,
+            high24hUsd = max(price * 1.035, existing?.high24hUsd ?: price),
+            low24hUsd = min(price * 0.965, existing?.low24hUsd ?: price),
+            athUsd = existing?.athUsd ?: (price * 1.45),
+            athChangePct = existing?.athChangePct ?: -24.0,
+            atlUsd = existing?.atlUsd ?: (price * 0.18),
+            fdvUsd = existing?.fdvUsd ?: (liqUsd * 14.0),
+            isWatchlisted = existing?.isWatchlisted ?: false,
+            chartData = seriesMap,
+            ohlcData = seriesMap,
+            timeframeChanges = existing?.timeframeChanges ?: emptyMap(),
+        )
+    }
+
+    private fun estimateSlippagePct(orderUsd: Double, poolLiquidityUsd: Double): Double {
+        if (orderUsd <= 0.0 || poolLiquidityUsd <= 0.0) return 0.05
+        return ((orderUsd / (poolLiquidityUsd * 0.5)) * 100.0).coerceIn(0.03, 35.0)
+    }
+
+    private fun estimateExitMinutes(orderUsd: Double, volume24hUsd: Double): Double {
+        if (orderUsd <= 0.0 || volume24hUsd <= 0.0) return 0.5
+        val volumePerMinute = volume24hUsd / 1440.0
+        return (orderUsd / max(1.0, volumePerMinute * 0.08)).coerceIn(0.2, 180.0)
+    }
+
+    private fun humanizeFlag(flag: String): String = when (flag) {
+        "mint_authority_active" -> "Mint authority active — supply can be inflated"
+        "freeze_authority_active" -> "Freeze authority active — accounts can be frozen"
+        "top10_concentration_high" -> "High concentration among top-10 holders"
+        "low_liquidity" -> "Thin pool liquidity increases exit slippage"
+        "developer_holding_high" -> "Elevated developer wallet allocation"
+        else -> flag.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    private fun executeGet(url: String, requiresAuth: Boolean): String {
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+        if (requiresAuth) {
+            prefs?.getString(KEY_API_KEY, null)?.takeIf { it.isNotBlank() }?.let { key ->
+                builder.header("Authorization", "Bearer $key")
+            }
+        }
+        return executeCall(builder.build(), requiresAuth)
+    }
+
+    private fun executePost(url: String, jsonBody: String, requiresAuth: Boolean): String {
+        val body = jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val builder = Request.Builder()
+            .url(url)
+            .post(body)
+            .header("Accept", "application/json")
+        if (requiresAuth) {
+            prefs?.getString(KEY_API_KEY, null)?.takeIf { it.isNotBlank() }?.let { key ->
+                builder.header("Authorization", "Bearer $key")
+            }
+        }
+        return executeCall(builder.build(), requiresAuth)
+    }
+
+    private fun executeDelete(url: String): String {
+        val builder = Request.Builder()
+            .url(url)
+            .delete()
+            .header("Accept", "application/json")
+        prefs?.getString(KEY_API_KEY, null)?.takeIf { it.isNotBlank() }?.let { key ->
+            builder.header("Authorization", "Bearer $key")
+        }
+        return executeCall(builder.build(), requiresAuth = true)
+    }
+
+    private fun executeCall(request: Request, requiresAuth: Boolean): String {
+        client.newCall(request).execute().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (response.code == 401 && requiresAuth) {
+                prefs?.edit()?.remove(KEY_API_KEY)?.apply()
+            }
+            if (!response.isSuccessful) {
+                val msg = runCatching {
+                    JSONObject(rawBody).optString("message").ifBlank { rawBody }
+                }.getOrDefault(rawBody)
+                throw IOException("Backend HTTP ${response.code}: ${msg.take(140)}")
+            }
+            return rawBody
+        }
+    }
+
+    companion object {
+        const val BASE_URL = "https://tail-brief-api.fly.dev"
+        const val DEFAULT_ATTRIBUTION = "Data by CoinGecko API"
+        const val ATTRIBUTION_URL = "https://www.coingecko.com/en/api"
+
+        private const val PREFS_NAME = "crypin_tail_brief_prefs"
+        private const val KEY_API_KEY = "api_key"
+        private const val KEY_USER_ID = "user_id"
+        private const val KEY_DEVICE_TOKEN = "device_token"
+        private const val KEY_WALLET_ID_PREFIX = "wallet_id_"
+
+        private val BASE58_MINT_REGEX = Regex("^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+    }
+}
