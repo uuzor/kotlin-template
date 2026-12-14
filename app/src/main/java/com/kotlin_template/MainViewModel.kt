@@ -879,32 +879,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val token = _uiState.value.tokens.firstOrNull { it.id == tokenId }
             ?: _uiState.value.searchResults.firstOrNull { it.id == tokenId }
         val mint = token?.solanaMint ?: MarketRepository.knownSolanaMints()[tokenId]
-        if (token != null && !mint.isNullOrBlank()) {
-            viewModelScope.launch {
-                if (nextWatched) {
-                    runCatching { backend.addToBackendWatchlist(mint, token.symbol, token.name) }
-                        .getOrNull()?.let { entry ->
-                            if (entry.watchlistId.isNotBlank()) {
-                                backendWatchlistIds[tokenId] = entry.watchlistId
-                            }
-                        }
-                } else {
-                    val wlId = backendWatchlistIds.remove(tokenId)
-                    if (!wlId.isNullOrBlank()) {
-                        runCatching { backend.removeFromBackendWatchlist(wlId) }
-                    }
-                }
+
+        // Optimistic UI: apply locally first, roll back if the backend call fails.
+        fun applyWatchlistState(watched: Boolean) {
+            _uiState.update { state ->
+                state.copy(
+                    tokens = state.tokens.map { item ->
+                        if (item.id == tokenId) item.copy(isWatchlisted = watched) else item
+                    },
+                    searchResults = state.searchResults.map { item ->
+                        if (item.id == tokenId) item.copy(isWatchlisted = watched) else item
+                    },
+                )
             }
         }
-        _uiState.update { state ->
-            state.copy(
-                tokens = state.tokens.map { item ->
-                    if (item.id == tokenId) item.copy(isWatchlisted = nextWatched) else item
-                },
-                searchResults = state.searchResults.map { item ->
-                    if (item.id == tokenId) item.copy(isWatchlisted = nextWatched) else item
-                },
-            )
+        applyWatchlistState(nextWatched)
+
+        if (token != null && !mint.isNullOrBlank()) {
+            viewModelScope.launch {
+                val succeeded = if (nextWatched) {
+                    val entry = runCatching {
+                        backend.addToBackendWatchlist(mint, token.symbol, token.name)
+                    }.getOrNull()
+                    if (entry != null && entry.watchlistId.isNotBlank()) {
+                        backendWatchlistIds[tokenId] = entry.watchlistId
+                    }
+                    entry != null
+                } else {
+                    val wlId = backendWatchlistIds[tokenId]
+                    if (wlId.isNullOrBlank()) {
+                        // Seeded/sample watchlist entry with no backend id: local-only change.
+                        true
+                    } else {
+                        val removed = runCatching {
+                            backend.removeFromBackendWatchlist(wlId)
+                        }.getOrDefault(false)
+                        if (removed) backendWatchlistIds.remove(tokenId)
+                        removed
+                    }
+                }
+                if (!succeeded) {
+                    if (nextWatched) watchlistIds.remove(tokenId) else watchlistIds.add(tokenId)
+                    applyWatchlistState(!nextWatched)
+                    setMessage("Couldn't update watchlist — reverted")
+                }
+            }
         }
     }
 

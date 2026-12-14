@@ -450,6 +450,19 @@ private fun CrypinRoot(
                             viewModel.openIntelligenceHub(IntelTab.SAFETY_CHECK)
                             viewModel.runSafetyCheck(addressOrId, switchToTab = true)
                         },
+                        onLoadAlerts = viewModel::loadAlertsForAddress,
+                        onCreateAlert = viewModel::createTokenAlert,
+                        onDeleteAlert = viewModel::deleteTokenAlert,
+                        onSaveGuardSettings = viewModel::updateHolderGuardSettings,
+                        holderGuardSettings = state.holderGuardSettings,
+                        onOpenSwapWizard = { tokenId ->
+                            viewModel.openTradeWizard(
+                                mode = TradeWizardMode.SWAP,
+                                tokenId = tokenId,
+                                startStep = TradeWizardStep.ENTER_AMOUNT,
+                            )
+                        },
+                        onShowMessage = viewModel::setMessage,
                     )
                 }
 

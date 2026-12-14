@@ -1,5 +1,6 @@
 package com.kotlin_template.ui.screens
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -15,8 +16,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -28,10 +34,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,7 +77,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,8 +88,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kotlin_template.R
+import com.kotlin_template.data.TailBriefAlertRule
 import com.kotlin_template.data.TechnicalAnalyzer
 import com.kotlin_template.model.ChartStyle
+import com.kotlin_template.model.HolderGuardSettings
 import com.kotlin_template.model.PricePoint
 import com.kotlin_template.model.TechnicalSignal
 import com.kotlin_template.model.Timeframe
@@ -80,10 +99,14 @@ import com.kotlin_template.model.TokenDetailTab
 import com.kotlin_template.model.TokenMarketInfo
 import com.kotlin_template.model.TokenSecurityReport
 import com.kotlin_template.system.CrypinShareHelper
+import com.kotlin_template.ui.components.AlertRuleSheet
+import com.kotlin_template.ui.components.AppIcon
+import com.kotlin_template.ui.components.AutosizeText
 import com.kotlin_template.ui.components.ChangeIndicatorText
 import com.kotlin_template.ui.components.CrypinBackdrop
 import com.kotlin_template.ui.components.DataAttributionFooter
-import com.kotlin_template.ui.components.SplitDecimalPrice
+import com.kotlin_template.ui.components.ExitPlannerSheet
+import com.kotlin_template.ui.components.HolderGuardSheet
 import com.kotlin_template.ui.components.TokenBadge
 import com.kotlin_template.ui.components.formatCompactSupply
 import com.kotlin_template.ui.components.formatCompactUsd
@@ -95,6 +118,8 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+private const val COACH_MARK_KEY = "token_detail_coach_seen"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,6 +137,16 @@ fun TokenDetailsScreen(
     onToggleWatchlist: (String) -> Unit,
     onOpenTradeWizard: (isBuy: Boolean, tokenId: String) -> Unit,
     onOpenSafetyCheck: (String) -> Unit,
+    onLoadAlerts: (String, String?, (List<TailBriefAlertRule>?, String?) -> Unit) -> Unit =
+        { _, _, cb -> cb(emptyList(), null) },
+    onCreateAlert: (String, String, Double?, String, String, (Boolean, String) -> Unit) -> Unit =
+        { _, _, _, _, _, cb -> cb(false, "Alerts unavailable") },
+    onDeleteAlert: (String, (Boolean, String) -> Unit) -> Unit =
+        { _, cb -> cb(false, "Alerts unavailable") },
+    onSaveGuardSettings: (HolderGuardSettings) -> Unit = {},
+    holderGuardSettings: HolderGuardSettings = HolderGuardSettings(),
+    onOpenSwapWizard: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
 ) {
     BackHandler { onBack() }
 
@@ -121,7 +156,18 @@ fun TokenDetailsScreen(
     var selectedTab by remember { mutableStateOf(TokenDetailTab.OVERVIEW) }
     var scrubbedIndex by remember(token.id, selectedTimeframe, chartStyle) { mutableStateOf<Int?>(null) }
     var expandDescription by remember(token.id) { mutableStateOf(false) }
-    var alertArmed by remember(token.id) { mutableStateOf(false) }
+    val dimens = CrypinTheme.dimens
+    val spacing = CrypinTheme.spacing
+    val haptic = LocalHapticFeedback.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("crypin_ui_hints", Context.MODE_PRIVATE)
+    }
+    var showCoachMark by remember(token.id) {
+        mutableStateOf(!prefs.getBoolean(COACH_MARK_KEY, false))
+    }
+    var showAlertSheet by remember(token.id) { mutableStateOf(false) }
+    var showGuardSheet by remember(token.id) { mutableStateOf(false) }
+    var showExitSheet by remember(token.id) { mutableStateOf(false) }
 
     val linePoints = token.chartData[selectedTimeframe].orEmpty()
     val candlePoints = token.ohlcData[selectedTimeframe].orEmpty().ifEmpty { linePoints }
@@ -141,127 +187,156 @@ fun TokenDetailsScreen(
             ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 124.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(
+                        start = dimens.screenHorizontalPadding,
+                        end = dimens.screenHorizontalPadding,
+                        top = spacing.sm,
+                        bottom = dimens.tokenDetailBottomPadding
+                            + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.lg),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 560.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onBack() }
-                                    .testTag("token_back_button"),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "←",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onBackground,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
+                            .heightIn(max = CrypinTheme.dimens.headerHeight),
+                        horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = onBack,
+                            testTag = "token_back_button",
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        AppIcon(
+                            imageVector = Icons.Rounded.Notifications,
+                            contentDescription = "Create alert for ${token.symbol}",
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = { showAlertSheet = true },
+                            testTag = "token_alert_button",
+                        )
+                        AppIcon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = if (token.isWatchlisted) {
+                                "Remove ${token.symbol} from watchlist"
+                            } else {
+                                "Add ${token.symbol} to watchlist"
+                            },
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = if (token.isWatchlisted) {
+                                Color(0xFFFFC107).copy(alpha = 0.18f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            tint = if (token.isWatchlisted) {
+                                Color(0xFFFFC107)
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleWatchlist(token.id)
+                            },
+                            testTag = "token_watchlist_button",
+                        )
+                        AppIcon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = stringResource(R.string.token_share_safety),
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = {
+                                val activeReport = securityReport?.takeIf {
+                                    it.tokenId == token.id || it.symbol.equals(token.symbol, ignoreCase = true)
+                                }
+                                if (activeReport != null) {
+                                    CrypinShareHelper.shareSafetyReport(context, activeReport)
+                                } else {
+                                    CrypinShareHelper.shareText(
+                                        context,
+                                        "Crypin Market Snapshot: ${token.symbol}",
+                                        "${token.name} (${token.symbol}) • ${formatUsd(token.priceUsd)} (${String.format(Locale.US, "%+.2f%%", token.change24hPct)} 24h)",
                                     )
                                 }
-                            }
+                            },
+                            testTag = "token_share_button",
+                        )
+                        AppIcon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = "Holder Guard for ${token.symbol}",
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = { showGuardSheet = true },
+                            testTag = "token_guard_button",
+                        )
+                        AppIcon(
+                            imageVector = Icons.Rounded.Timeline,
+                            contentDescription = "Exit planner for ${token.symbol}",
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = { showExitSheet = true },
+                            testTag = "token_exit_planner_button",
+                        )
+                    }
+                }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val activeReport = securityReport?.takeIf {
-                                                it.tokenId == token.id || it.symbol.equals(token.symbol, ignoreCase = true)
-                                            }
-                                            if (activeReport != null) {
-                                                CrypinShareHelper.shareSafetyReport(context, activeReport)
-                                            } else {
-                                                CrypinShareHelper.shareText(
-                                                    context,
-                                                    "Crypin Market Snapshot: ${token.symbol}",
-                                                    "${token.name} (${token.symbol}) • ${formatUsd(token.priceUsd)} (${String.format(Locale.US, "%+.2f%%", token.change24hPct)} 24h)",
-                                                )
-                                            }
-                                        }
-                                        .testTag("token_share_button"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = stringResource(R.string.token_share_safety),
-                                            tint = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (alertArmed) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                if (showCoachMark) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(CrypinTheme.dimens.cornerMedium),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = CrypinTheme.spacing.lg,
+                                    vertical = CrypinTheme.spacing.sm,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.sm),
+                            ) {
+                                Text(
+                                    text = "New: tap the shield for Holder Guard and the chart icon for the Exit Planner.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 2,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AppIcon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss hint",
+                                    containerSize = CrypinTheme.iconSizes.containerSmall,
+                                    glyphSize = CrypinTheme.iconSizes.glyphInline,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    onClick = {
+                                        prefs.edit().putBoolean(COACH_MARK_KEY, true).apply()
+                                        showCoachMark = false
                                     },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (alertArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    ),
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable { alertArmed = !alertArmed }
-                                        .testTag("token_alert_button"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(text = "⏰", fontSize = 18.sp)
-                                    }
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (token.isWatchlisted) {
-                                        Color(0xFFF5C451).copy(alpha = 0.16f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (token.isWatchlisted) Color(0xFFF5C451) else MaterialTheme.colorScheme.outline,
-                                    ),
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onToggleWatchlist(token.id) }
-                                        .testTag("token_watchlist_button"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = if (token.isWatchlisted) "★" else "☆",
-                                            fontSize = 20.sp,
-                                            color = if (token.isWatchlisted) Color(0xFFF5C451) else MaterialTheme.colorScheme.onBackground,
-                                        )
-                                    }
-                                }
+                                )
                             }
                         }
                     }
+                }
 
                 item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -272,17 +347,22 @@ fun TokenDetailsScreen(
                                 tokenId = token.id,
                                 symbol = token.symbol,
                                 imageUrl = token.imageUrl,
-                                size = 34.dp,
+                                size = CrypinTheme.iconSizes.tokenBadge,
                             )
                             Text(
                                 text = token.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                             Text(
                                 text = token.symbol,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                             token.marketCapRank?.let { rank ->
                                 Surface(
@@ -303,10 +383,14 @@ fun TokenDetailsScreen(
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            SplitDecimalPrice(
-                                priceUsd = displayPrice,
-                                style = MaterialTheme.typography.displayLarge.copy(fontSize = 36.sp),
-                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                AutosizeText(
+                                    text = formatUsd(displayPrice),
+                                    style = MaterialTheme.typography.displayLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                )
+                            }
                             Box(modifier = Modifier.padding(bottom = 6.dp)) {
                                 ChangeIndicatorText(changePct = displayChange)
                             }
@@ -358,65 +442,90 @@ fun TokenDetailsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
+                        horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Timeframe.entries.forEach { tf ->
                                 val selected = tf == selectedTimeframe
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(CrypinTheme.dimens.cornerSmall),
                                     color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
                                     border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(CrypinTheme.dimens.cornerSmall))
                                         .clickable { onSelectTimeframe(tf) }
                                         .testTag("timeframe_${tf.name.lowercase()}"),
                                 ) {
-                                    Text(
-                                        text = tf.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onBackground
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = tf.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onBackground
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(
+                                                horizontal = CrypinTheme.spacing.xs,
+                                                vertical = CrypinTheme.spacing.sm,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(CrypinTheme.dimens.cornerSmall),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         ) {
-                            Row(modifier = Modifier.padding(3.dp)) {
+                            Row(modifier = Modifier.padding(CrypinTheme.spacing.xs)) {
                                 ChartStyle.entries.forEach { style ->
                                     val active = style == chartStyle
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = RoundedCornerShape(CrypinTheme.dimens.cornerSmall),
                                         color = if (active) MaterialTheme.colorScheme.outline else Color.Transparent,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(CrypinTheme.dimens.cornerSmall))
                                             .clickable { chartStyle = style }
                                             .testTag("chart_style_${style.name.lowercase()}"),
                                     ) {
-                                        Text(
-                                            text = if (style == ChartStyle.LINE) "∿" else "🕯",
-                                            fontSize = 14.sp,
-                                            color = if (active) {
-                                                MaterialTheme.colorScheme.onBackground
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        )
+                                        Box(
+                                            modifier = Modifier.padding(
+                                                horizontal = CrypinTheme.spacing.sm,
+                                                vertical = CrypinTheme.spacing.xs,
+                                            ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = if (style == ChartStyle.LINE) {
+                                                    Icons.Rounded.ShowChart
+                                                } else {
+                                                    Icons.Rounded.BarChart
+                                                },
+                                                contentDescription = if (style == ChartStyle.LINE) {
+                                                    "Line chart"
+                                                } else {
+                                                    "Candle chart"
+                                                },
+                                                tint = if (active) {
+                                                    MaterialTheme.colorScheme.onBackground
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -428,7 +537,7 @@ fun TokenDetailsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     ) {
                         if (activePoints.isEmpty()) {
                             Surface(
@@ -437,7 +546,7 @@ fun TokenDetailsScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(220.dp),
+                                    .aspectRatio(2f),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Column(
@@ -471,7 +580,7 @@ fun TokenDetailsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -518,7 +627,7 @@ fun TokenDetailsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     ) {
                         when (selectedTab) {
                             TokenDetailTab.OVERVIEW -> OverviewTabContent(
@@ -545,7 +654,7 @@ fun TokenDetailsScreen(
                     DataAttributionFooter(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth),
                     )
                 }
             }
@@ -553,7 +662,7 @@ fun TokenDetailsScreen(
 
             // Pinned Bottom Sell / Buy Bar routing to Progressive Disclosure Trade Wizard
             Surface(
-                color = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
+                color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -566,53 +675,168 @@ fun TokenDetailsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .widthIn(max = CrypinTheme.dimens.contentMaxWidth)
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(
+                                horizontal = CrypinTheme.spacing.lg,
+                                vertical = CrypinTheme.spacing.sm,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                    OutlinedButton(
-                        onClick = { onOpenTradeWizard(false, token.id) },
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onBackground,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .testTag("token_sell_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.token_sell_action),
-                            style = MaterialTheme.typography.titleMedium,
+                        AppIcon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh market data",
+                            containerSize = CrypinTheme.iconSizes.containerMedium,
+                            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onRetryLoad()
+                            },
+                            testTag = "token_refresh_button",
                         )
-                    }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .heightIn(min = CrypinTheme.dimens.buySellBarHeight)
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onOpenSwapWizard(token.id)
+                                }
+                                .testTag("token_swap_button"),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = CrypinTheme.spacing.md),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(CrypinTheme.spacing.xs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = "Swap",
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(CrypinTheme.iconSizes.glyphInline),
+                                    )
+                                    Text(
+                                        text = "Swap",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenTradeWizard(false, token.id)
+                            },
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onBackground,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CrypinTheme.dimens.buySellBarHeight)
+                                .testTag("token_sell_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.token_sell_action),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
 
-                    Button(
-                        onClick = { onOpenTradeWizard(true, token.id) },
-                        enabled = !isLoading,
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ext.buyButtonContainer,
-                            contentColor = ext.buyButtonContent,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .testTag("token_buy_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.token_buy_action),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenTradeWizard(true, token.id)
+                            },
+                            enabled = !isLoading,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ext.buyButtonContainer,
+                                contentColor = ext.buyButtonContent,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CrypinTheme.dimens.buySellBarHeight)
+                                .testTag("token_buy_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.token_buy_action),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                }
                 }
             }
         }
+    }
+
+    if (showAlertSheet) {
+        AlertRuleSheet(
+            title = "Price & liquidity alerts",
+            subtitle = "${token.name} (${token.symbol}) • ${formatUsd(token.priceUsd)}",
+            address = token.solanaMint ?: token.id,
+            symbol = token.symbol,
+            onDismiss = { showAlertSheet = false },
+            onLoadExisting = { cb ->
+                onLoadAlerts(token.solanaMint ?: token.id, token.symbol, cb)
+            },
+            onCreate = { type, threshold, cb ->
+                onCreateAlert(token.solanaMint ?: token.id, type, threshold, token.symbol, token.name) { ok, msg ->
+                    onShowMessage(msg)
+                    cb(ok, msg)
+                }
+            },
+            onDelete = { id, cb ->
+                onDeleteAlert(id) { ok, msg ->
+                    onShowMessage(msg)
+                    cb(ok, msg)
+                }
+            },
+        )
+    }
+    if (showGuardSheet) {
+        HolderGuardSheet(
+            token = token,
+            settings = holderGuardSettings,
+            securityReport = securityReport?.takeIf {
+                it.tokenId == token.id || it.symbol.equals(token.symbol, ignoreCase = true)
+            },
+            onDismiss = { showGuardSheet = false },
+            onSave = { settings ->
+                onSaveGuardSettings(settings)
+                showGuardSheet = false
+            },
+        )
+    }
+    if (showExitSheet) {
+        ExitPlannerSheet(
+            token = token,
+            securityReport = securityReport?.takeIf {
+                it.tokenId == token.id || it.symbol.equals(token.symbol, ignoreCase = true)
+            },
+            onDismiss = { showExitSheet = false },
+            onOpenSafetyCheck = {
+                showExitSheet = false
+                onOpenSafetyCheck(token.solanaMint ?: token.id)
+            },
+        )
     }
 }
 
@@ -652,7 +876,7 @@ private fun PriceVolumeChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp),
+                .aspectRatio(2f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Canvas(
@@ -879,11 +1103,12 @@ private fun OverviewTabContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
+                        AppIcon(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = null,
+                            containerSize = CrypinTheme.iconSizes.containerSmall,
+                            glyphSize = CrypinTheme.iconSizes.glyphInline,
                             tint = if (securityReport?.isFlagged == true) ext.loss else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = if (securityReport != null) {
@@ -893,11 +1118,16 @@ private fun OverviewTabContent(
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                    Icon(
+                    AppIcon(
                         imageVector = if (safetyExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = "Toggle Safety Details",
+                        containerSize = CrypinTheme.iconSizes.containerSmall,
+                        glyphSize = CrypinTheme.iconSizes.glyphInline,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -54,7 +54,8 @@ class CrypinDimens(
     val buySellBarHeight: Dp get() = 48.dp
 
     /** Bottom padding so scrollable content clears the token Buy/Sell bar. */
-    val tokenDetailBottomPadding: Dp get() = buySellBarHeight + spacing.lg
+    val tokenDetailBottomPadding: Dp
+        get() = buySellBarHeight + spacing.sm + spacing.sm + spacing.lg
 
     val tokenRowMinHeight: Dp get() = (64f * scale).coerceIn(60f, 68f).dp
 
