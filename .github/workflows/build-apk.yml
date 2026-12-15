@@ -86,12 +86,23 @@ jobs:
             echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          # API 37 may only be published to the canary channel on some images;
-          # fall back to it, and let AGP auto-download as a last resort.
-          if ! "$SDKMANAGER" "platforms;android-37"; then
-            echo "::warning::platforms;android-37 not on the stable channel; retrying with --channel=3 (canary)"
-            "$SDKMANAGER" --channel=3 "platforms;android-37" \
-              || echo "::error::platforms;android-37 install failed (stable and canary); AGP auto-download will be the last resort"
+          # Discover the exact API-37 platform package name on this image
+          # (e.g. platforms;android-37 vs a preview-suffixed variant); earlier
+          # runs showed the bare name is absent from stable+canary listings.
+          SDK_LIST="$("$SDKMANAGER" --list 2>/dev/null || true)"
+          printf '%s\n' "$SDK_LIST" | grep -E "platforms;android-3" | head -30 \
+            | while IFS= read -r line; do printf '::warning::sdk-list: %s\n' "${line//%/%%}"; done || true
+          PLATFORM_PKG="$(printf '%s\n' "$SDK_LIST" | grep -oE 'platforms;android-37[^[:space:]|]*' | sort -u | head -1 || true)"
+          echo "::warning::PLATFORM_PKG=${PLATFORM_PKG:-not-listed}"
+          # Install it (canary channel fallback; AGP auto-download as last resort).
+          if [ -n "$PLATFORM_PKG" ]; then
+            "$SDKMANAGER" "$PLATFORM_PKG" \
+              || "$SDKMANAGER" --channel=3 "$PLATFORM_PKG" \
+              || echo "::error::$PLATFORM_PKG install failed; AGP auto-download will be the last resort"
+          else
+            "$SDKMANAGER" "platforms;android-37" \
+              || "$SDKMANAGER" --channel=3 "platforms;android-37" \
+              || echo "::error::no platforms;android-37* package listed; AGP auto-download will be the last resort"
           fi
           "$SDKMANAGER" "build-tools;37.0.0" \
             || "$SDKMANAGER" --channel=3 "build-tools;37.0.0" \
@@ -159,18 +170,31 @@ jobs:
           echo "version_code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "apk_name=crypin-$VERSION_NAME-release.apk" >> "$GITHUB_OUTPUT"
 
+      # Gradle output is captured and, on failure, its tail is re-emitted as
+      # ::error:: annotations (workflow logs are not always readable via API).
       - name: Run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --stacktrace
+          if ! ./gradlew testDebugUnitTest --stacktrace > gradle-test.log 2>&1; then
+            { grep -E "What went wrong|Execution failed|error:|FAILED|Could not|Failed to|No such|not found|Exception|Caused by:" gradle-test.log | tail -40; tail -n 25 gradle-test.log; } \
+              | while IFS= read -r line; do printf '::error::test: %s\n' "${line//%/%%}"; done || true
+            exit 1
+          fi
+          tail -n 20 gradle-test.log
 
       # assembleRelease produces app/build/outputs/apk/release/app-release.apk,
       # signed per the RELEASE_KEYSTORE_* env vars configured above.
       - name: Build signed release APK
-        run: >
-          ./gradlew assembleRelease --stacktrace
-          -PversionCode=${{ steps.version.outputs.version_code }}
-          -PversionName=${{ steps.version.outputs.version_name }}
+        run: |
+          if ! ./gradlew assembleRelease --stacktrace \
+            -PversionCode=${{ steps.version.outputs.version_code }} \
+            -PversionName=${{ steps.version.outputs.version_name }} \
+            > gradle-build.log 2>&1; then
+            { grep -E "What went wrong|Execution failed|error:|FAILED|Could not|Failed to|No such|not found|Exception|Caused by:" gradle-build.log | tail -40; tail -n 25 gradle-build.log; } \
+              | while IFS= read -r line; do printf '::error::build: %s\n' "${line//%/%%}"; done || true
+            exit 1
+          fi
+          tail -n 20 gradle-build.log
 
       # Fail loudly if signing ever regresses to an unsigned (uninstallable) APK.
       - name: Verify APK signature
