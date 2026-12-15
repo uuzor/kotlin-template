@@ -449,6 +449,7 @@ private fun CrypinRoot(
                         onSearchQueryChange = viewModel::updateSearchQuery,
                         onSelectFilter = viewModel::selectCryptoListFilter,
                         onToggleWatchlist = viewModel::toggleWatchlist,
+                        onRefresh = viewModel::refreshMarkets,
                     )
                 }
 

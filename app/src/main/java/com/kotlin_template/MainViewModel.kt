@@ -955,6 +955,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openFuseTokenSelect() {
         pushScreen(AppScreen.FUSE_TOKEN_SELECT)
+        refreshMarkets()
     }
 
     fun openFuseTokenDetailsScreen(tokenId: String = "solana") {

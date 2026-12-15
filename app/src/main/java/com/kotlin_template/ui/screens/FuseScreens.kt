@@ -2372,6 +2372,7 @@ fun FuseTokenSelectScreen(
     onSearchQueryChange: (String) -> Unit = {},
     onSelectFilter: (MarketFilter) -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
+    onRefresh: () -> Unit = {},
 ) {
     var searchQuery by remember { mutableStateOf(state.marketSearchQuery) }
     val baseTokens = state.tokens.ifEmpty {
@@ -2443,6 +2444,31 @@ fun FuseTokenSelectScreen(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .align(Alignment.CenterEnd)
+                        .clip(CircleShape)
+                        .clickable(enabled = !state.isRefreshingMarkets, onClick = onRefresh)
+                        .testTag("crypto_list_refresh_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (state.isRefreshingMarkets) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh live prices",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                    }
+                }
             }
 
             // Filter Pills
@@ -2479,6 +2505,30 @@ fun FuseTokenSelectScreen(
                         }
                     }
                 }
+            }
+
+            if (state.isRefreshingMarkets) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Syncing live CoinGecko prices…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (!state.marketsError.isNullOrBlank()) {
+                Text(
+                    text = state.marketsError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             LazyColumn(

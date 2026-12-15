@@ -126,6 +126,7 @@ class TailBriefApiService(context: Context? = null) {
                             entry = entry,
                             rank = fromIdx + idx + 1,
                             existing = existingById[entry.id],
+                            includeSecurity = false,
                         )
                     }
                 }
@@ -474,7 +475,7 @@ class TailBriefApiService(context: Context? = null) {
             seedPriceUsd = existing?.priceUsd ?: 0.0,
         )
 
-        fetchCatalogTokenInfo(entry, rank = existing?.marketCapRank, existing = existing)
+        fetchCatalogTokenInfo(entry, rank = existing?.marketCapRank, existing = existing, includeSecurity = true)
             ?: existing
             ?: throw IOException("Unable to load token details from backend")
     }
@@ -1028,16 +1029,33 @@ class TailBriefApiService(context: Context? = null) {
                 current.map { item ->
                     async {
                         val mint = MarketRepository.knownSolanaMints()[item.coinGeckoId]
-                        val quote = if (mint != null) {
-                            runCatching { fetchExitQuote(mint, amountUsd = 1000.0) }.getOrNull()
-                        } else null
-                        if (quote != null && quote.priceUsd > 0.0) {
-                            val refPrice = quote.priceUsd
-                            val spreadFactor = 1.0 + (item.spreadPct / 100.0)
+                        val searchHitDeferred = async {
+                            runCatching {
+                                searchBackendCoins(item.symbol, limit = 4).firstOrNull {
+                                    it.symbol.equals(item.symbol, ignoreCase = true) ||
+                                        it.id.equals(item.coinGeckoId, ignoreCase = true)
+                                }
+                            }.getOrNull()
+                        }
+                        val quoteDeferred = async {
+                            if (mint != null) {
+                                runCatching { fetchExitQuote(mint, amountUsd = 1000.0) }.getOrNull()
+                            } else null
+                        }
+                        val searchHit = searchHitDeferred.await()
+                        val quote = quoteDeferred.await()
+
+                        val liveRef = searchHit?.priceUsd?.takeIf { it > 0.0 }
+                            ?: quote?.priceUsd?.takeIf { it > 0.0 }
+                        if (liveRef != null) {
+                            val onchain = quote?.priceUsd?.takeIf { it > 0.0 }
+                                ?: (liveRef * (1.0 + item.spreadPct / 100.0))
+                            val spreadPct = if (liveRef > 0.0) ((onchain - liveRef) / liveRef) * 100.0 else item.spreadPct
                             item.copy(
-                                referencePriceUsd = refPrice,
-                                onchainPriceUsd = refPrice * spreadFactor,
-                                poolLiquidityUsd = max(item.poolLiquidityUsd, quote.reserveUsd),
+                                referencePriceUsd = liveRef,
+                                onchainPriceUsd = onchain,
+                                spreadPct = spreadPct,
+                                poolLiquidityUsd = max(item.poolLiquidityUsd, quote?.reserveUsd ?: 0.0),
                             )
                         } else {
                             item
@@ -1133,37 +1151,66 @@ class TailBriefApiService(context: Context? = null) {
         entry: MarketRepository.CatalogEntry,
         rank: Int?,
         existing: TokenMarketInfo?,
-    ): TokenMarketInfo? {
-        val secResult = runCatching {
-            val secUrl = "$BASE_URL/token/${entry.solanaMint}/security?network=solana"
-            JSONObject(executeGet(secUrl, requiresAuth = false))
-        }.getOrNull()
+        includeSecurity: Boolean = true,
+    ): TokenMarketInfo? = coroutineScope {
+        val secDeferred = if (includeSecurity) {
+            async {
+                runCatching {
+                    val secUrl = "$BASE_URL/token/${entry.solanaMint}/security?network=solana"
+                    JSONObject(executeGet(secUrl, requiresAuth = false))
+                }.getOrNull()
+            }
+        } else null
 
-        val quoteResult = runCatching {
-            fetchExitQuote(entry.solanaMint, amountUsd = 1000.0)
-        }.getOrNull()
-
-        if (secResult == null && quoteResult == null) {
-            return existing
+        val quoteDeferred = async {
+            runCatching {
+                fetchExitQuote(entry.solanaMint, amountUsd = 1000.0)
+            }.getOrNull()
         }
 
-        val price = quoteResult?.priceUsd?.takeIf { it > 0.0 }
+        val spotDeferred = async {
+            if (entry.symbol.length >= 2) {
+                runCatching {
+                    searchBackendCoins(entry.symbol, limit = 6).firstOrNull { coin ->
+                        coin.id.equals(entry.id, ignoreCase = true) ||
+                            (coin.symbol.equals(entry.symbol, ignoreCase = true) && (coin.marketCapRank ?: 9999) < 500)
+                    }
+                }.getOrNull()
+            } else null
+        }
+
+        val secResult = secDeferred?.await()
+        val quoteResult = quoteDeferred.await()
+        val spotResult = spotDeferred.await()
+
+        if (secResult == null && quoteResult == null && spotResult == null) {
+            return@coroutineScope existing
+        }
+
+        val price = spotResult?.priceUsd?.takeIf { it > 0.0 }
+            ?: quoteResult?.priceUsd?.takeIf { it > 0.0 }
             ?: existing?.priceUsd
             ?: entry.seedPriceUsd
         val liqUsd = secResult?.optDouble("liquidityUsd")?.takeIf { !it.isNaN() && it > 0.0 }
             ?: quoteResult?.reserveUsd?.takeIf { it > 0.0 }
             ?: existing?.volume24hUsd
             ?: 250_000.0
-        val rawName = secResult?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+        val rawName = spotResult?.name?.takeIf { it.isNotBlank() }
+            ?: entry.name.takeIf { entry.symbol in setOf("BTC", "ETH", "SOL", "USDC", "USDT") }
+            ?: secResult?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
             ?: quoteResult?.name?.takeIf { it.isNotBlank() }
             ?: entry.name
-        val rawSymbol = secResult?.optString("symbol")?.takeIf { it.isNotBlank() && it != "null" }
+        val rawSymbol = spotResult?.symbol?.takeIf { it.isNotBlank() }
+            ?: entry.symbol.takeIf { entry.symbol in setOf("BTC", "ETH", "SOL", "USDC", "USDT") }
+            ?: secResult?.optString("symbol")?.takeIf { it.isNotBlank() && it != "null" }
             ?: quoteResult?.symbol?.takeIf { it.isNotBlank() }
             ?: entry.symbol
-        val imageUrl = secResult?.optString("image")?.takeIf { it.isNotBlank() && it != "null" }
+        val imageUrl = spotResult?.imageUrl?.takeIf { it.isNotBlank() }
+            ?: secResult?.optString("image")?.takeIf { it.isNotBlank() && it != "null" }
             ?: existing?.imageUrl
         val oneLine = secResult?.optString("oneLine")?.takeIf { it.isNotBlank() && it != "null" }
         val deepest = secResult?.optJSONObject("deepestPool")?.optString("name")
+            ?: quoteResult?.poolName?.takeIf { it.isNotBlank() }
         val description = buildString {
             if (!oneLine.isNullOrBlank()) append(oneLine)
             if (!deepest.isNullOrBlank()) {
@@ -1185,20 +1232,25 @@ class TailBriefApiService(context: Context? = null) {
             existing?.chartData ?: emptyMap()
         }
 
-        val syntheticChange = existing?.change24hPct ?: entry.seedChangePct
+        val liveChangePct = spotResult?.change24hPct
+            ?: existing?.change24hPct
+            ?: entry.seedChangePct
+        val liveMarketCap = spotResult?.marketCapUsd?.takeIf { it > 0.0 }
+            ?: existing?.marketCapUsd?.takeIf { it > 0.0 }
+            ?: (liqUsd * 12.0)
 
-        return TokenMarketInfo(
+        TokenMarketInfo(
             id = entry.id,
             name = rawName,
             symbol = rawSymbol.uppercase(Locale.US),
             imageUrl = imageUrl,
             solanaMint = entry.solanaMint,
-            marketCapRank = rank ?: existing?.marketCapRank,
+            marketCapRank = spotResult?.marketCapRank ?: rank ?: existing?.marketCapRank,
             priceUsd = price,
-            change24hPct = syntheticChange,
+            change24hPct = liveChangePct,
             holdingsAmount = existing?.holdingsAmount ?: 0.0,
             description = description,
-            marketCapUsd = existing?.marketCapUsd?.takeIf { it > 0.0 } ?: (liqUsd * 12.0),
+            marketCapUsd = liveMarketCap,
             volume24hUsd = existing?.volume24hUsd?.takeIf { it > 0.0 } ?: (liqUsd * 0.65),
             circulatingSupply = existing?.circulatingSupply,
             totalSupply = existing?.totalSupply,
@@ -1208,7 +1260,7 @@ class TailBriefApiService(context: Context? = null) {
             athUsd = existing?.athUsd ?: (price * 1.45),
             athChangePct = existing?.athChangePct ?: -24.0,
             atlUsd = existing?.atlUsd ?: (price * 0.18),
-            fdvUsd = existing?.fdvUsd ?: (liqUsd * 14.0),
+            fdvUsd = existing?.fdvUsd ?: max(liveMarketCap, liqUsd * 14.0),
             isWatchlisted = existing?.isWatchlisted ?: false,
             chartData = seriesMap,
             ohlcData = seriesMap,
@@ -1288,19 +1340,39 @@ class TailBriefApiService(context: Context? = null) {
     }
 
     private fun executeCall(request: Request, requiresAuth: Boolean): String {
-        client.newCall(request).execute().use { response ->
-            val rawBody = response.body?.string().orEmpty()
-            if (response.code == 401 && requiresAuth) {
-                prefs?.edit()?.remove(KEY_API_KEY)?.apply()
+        val isGet = request.method.equals("GET", ignoreCase = true)
+        val maxAttempts = if (isGet) 3 else 1
+        var lastError: IOException? = null
+        for (attempt in 1..maxAttempts) {
+            try {
+                client.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    if (response.code == 401 && requiresAuth) {
+                        prefs?.edit()?.remove(KEY_API_KEY)?.apply()
+                    }
+                    if (!response.isSuccessful) {
+                        val msg = runCatching {
+                            JSONObject(rawBody).optString("message").ifBlank { rawBody }
+                        }.getOrDefault(rawBody)
+                        val err = IOException("Backend HTTP ${response.code}: ${msg.take(140)}")
+                        if (isGet && attempt < maxAttempts && response.code in setOf(429, 502, 503, 504)) {
+                            lastError = err
+                        } else {
+                            throw err
+                        }
+                    } else {
+                        return rawBody
+                    }
+                }
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt >= maxAttempts) throw e
             }
-            if (!response.isSuccessful) {
-                val msg = runCatching {
-                    JSONObject(rawBody).optString("message").ifBlank { rawBody }
-                }.getOrDefault(rawBody)
-                throw IOException("Backend HTTP ${response.code}: ${msg.take(140)}")
+            if (attempt < maxAttempts) {
+                Thread.sleep(300L * attempt)
             }
-            return rawBody
         }
+        throw lastError ?: IOException("Network request failed")
     }
 
     companion object {
