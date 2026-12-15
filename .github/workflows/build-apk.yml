@@ -1,0 +1,187 @@
+# Build Crypin and publish an installable APK.
+#
+# - Push to main / pull request / manual run: unit tests + signed release APK
+#   uploaded as a workflow artifact (Actions -> run -> Artifacts).
+# - Push a version tag (e.g. git tag v1.2.0 && git push origin v1.2.0): same
+#   build, plus a GitHub Release carrying crypin-<version>-release.apk and the
+#   stable-named crypin-release.apk that the README download link points at
+#   (releases/latest/download/crypin-release.apk).
+#
+# Signing: if the ANDROID_KEYSTORE_* / ANDROID_KEY_* repo secrets are set, the
+# release APK is signed with that (stable) keystore. Otherwise an ephemeral
+# debug keystore is generated on the runner and used to sign the release APK,
+# so it is installable out of the box — but its signature changes every run,
+# so uninstall a previous CI build before installing a newer one. See README.
+
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test & build release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # contents: write is only needed to publish a GitHub Release on tags.
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      # gradle/gradle-daemon-jvm.properties pins toolchainVersion=21.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle (with cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      # app/build.gradle.kts uses compileSdk/targetSdk 37, newer than what the
+      # runner image ships — install it explicitly. Build-tools 37 is
+      # best-effort: if that package does not exist yet, AGP resolves its own.
+      - name: Install Android SDK 37
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37"
+          sdkmanager "build-tools;37.0.0" || echo "::warning::build-tools;37.0.0 unavailable, letting AGP resolve Build Tools"
+
+      # The secrets Gradle plugin reads app/.env (falling back to
+      # app/.env.example); neither is committed, so seed both from the tracked
+      # root .env.example (placeholder only, no real keys).
+      - name: Seed secrets plugin config
+        run: |
+          [ -f app/.env.example ] || cp .env.example app/.env.example
+          [ -f app/.env ] || cp .env.example app/.env
+
+      # app/build.gradle.kts signs debug builds with ${rootDir}/debug.keystore,
+      # which is gitignored and therefore absent on a fresh checkout.
+      - name: Generate ephemeral debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      # Prefer the release keystore from secrets; otherwise sign the release
+      # APK with the ephemeral debug keystore so the artifact is installable.
+      # app/build.gradle.kts picks these up via RELEASE_KEYSTORE_* env vars.
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore"
+              echo "RELEASE_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "RELEASE_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "RELEASE_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+              echo "SIGNING_SOURCE=Signed with the release keystore configured in GitHub secrets (stable signature — in-place upgrades work)."
+            } >> "$GITHUB_ENV"
+          else
+            {
+              echo "RELEASE_KEYSTORE_PATH=$PWD/debug.keystore"
+              echo "RELEASE_KEYSTORE_PASSWORD=android"
+              echo "RELEASE_KEY_ALIAS=androiddebugkey"
+              echo "RELEASE_KEY_PASSWORD=android"
+              echo "SIGNING_SOURCE=Signed with an ephemeral CI debug key (signature changes on every build — uninstall any previous Crypin build before installing, and do not use this APK for store submission)."
+            } >> "$GITHUB_ENV"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — signing release APK with an ephemeral debug key. See README 'Releasing'."
+          fi
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="1.0"
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "apk_name=crypin-$VERSION_NAME-release.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
+
+      # assembleRelease produces app/build/outputs/apk/release/app-release.apk,
+      # signed per the RELEASE_KEYSTORE_* env vars configured above.
+      - name: Build signed release APK
+        run: >
+          ./gradlew assembleRelease --stacktrace
+          -PversionCode=${{ steps.version.outputs.version_code }}
+          -PversionName=${{ steps.version.outputs.version_name }}
+
+      # Fail loudly if signing ever regresses to an unsigned (uninstallable) APK.
+      - name: Verify APK signature
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)"
+          echo "Using $APKSIGNER"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Stage APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/${{ steps.version.outputs.apk_name }}"
+          cp app/build/outputs/apk/release/app-release.apk dist/crypin-release.apk
+          ls -lh dist
+          {
+            echo "### 📦 Crypin ${{ steps.version.outputs.version_name }} (${{ github.ref_name }})"
+            echo "- **APK:** \`${{ steps.version.outputs.apk_name }}\` (also published as stable-named \`crypin-release.apk\`)"
+            echo "- **Signing:** $SIGNING_SOURCE"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: crypin-${{ steps.version.outputs.version_name }}-release
+          path: dist/${{ steps.version.outputs.apk_name }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ steps.version.outputs.apk_name }}
+            dist/crypin-release.apk
+          fail_on_unmatched_files: true
+          body: |
+            ## 📦 Install Crypin ${{ steps.version.outputs.version_name }}
+
+            Download **`crypin-release.apk`** below (on your Android phone, Android 8.0+),
+            then open it and allow installation when prompted
+            (Settings → Apps → Special app access → Install unknown apps, if asked).
+
+            > ${{ env.SIGNING_SOURCE }}
+
+            Prefer a computer? `adb install crypin-release.apk`
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
