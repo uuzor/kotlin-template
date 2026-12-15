@@ -169,6 +169,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          # Explicit name: when this step updates a pre-created release for the
+          # tag, GitHub would otherwise apply the action's empty default name.
+          name: Crypin ${{ steps.version.outputs.version_name }}
           files: |
             dist/${{ steps.version.outputs.apk_name }}
             dist/crypin-release.apk
