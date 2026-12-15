@@ -176,9 +176,15 @@ jobs:
         run: |
           chmod +x gradlew
           if ! ./gradlew testDebugUnitTest --stacktrace > gradle-test.log 2>&1; then
-            { grep -E "What went wrong|Execution failed|error:|FAILED|Could not|Failed to|No such|not found|Exception|Caused by:" gradle-test.log | tail -40; tail -n 25 gradle-test.log; } \
-              | while IFS= read -r line; do printf '::error::test: %s\n' "${line//%/%%}"; done || true
-            exit 1
+            # One retry absorbs transient CI dependency/plugin-portal
+            # resolution failures (observed in run 49673539672); a genuine
+            # failure fails both attempts and is annotated below.
+            echo "::warning::testDebugUnitTest failed on first attempt; retrying once"
+            if ! ./gradlew testDebugUnitTest --stacktrace > gradle-test.log 2>&1; then
+              { grep -E "What went wrong|Execution failed|error:|FAILED|Could not|Failed to|No such|not found|Exception|Caused by:" gradle-test.log | tail -40; tail -n 25 gradle-test.log; } \
+                | while IFS= read -r line; do printf '::error::test: %s\n' "${line//%/%%}"; done || true
+              exit 1
+            fi
           fi
           tail -n 20 gradle-test.log
 
@@ -190,16 +196,22 @@ jobs:
             -PversionCode=${{ steps.version.outputs.version_code }} \
             -PversionName=${{ steps.version.outputs.version_name }} \
             > gradle-build.log 2>&1; then
-            { grep -E "What went wrong|Execution failed|error:|FAILED|Could not|Failed to|No such|not found|Exception|Caused by:" gradle-build.log | tail -40; tail -n 25 gradle-build.log; } \
-              | while IFS= read -r line; do printf '::error::build: %s\n' "${line//%/%%}"; done || true
-            exit 1
+            echo "::warning::assembleRelease failed on first attempt; retrying once"
+            if ! ./gradlew assembleRelease --stacktrace \
+              -PversionCode=${{ steps.version.outputs.version_code }} \
+              -PversionName=${{ steps.version.outputs.version_name }} \
+              > gradle-build.log 2>&1; then
+              { grep -E "What went wrong|Execution failed|error:|FAILED|Could not|Failed to|No such|not found|Exception|Caused by:" gradle-build.log | tail -40; tail -n 25 gradle-build.log; } \
+                | while IFS= read -r line; do printf '::error::build: %s\n' "${line//%/%%}"; done || true
+              exit 1
+            fi
           fi
           tail -n 20 gradle-build.log
 
       # Fail loudly if signing ever regresses to an unsigned (uninstallable) APK.
       - name: Verify APK signature
         run: |
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)"
           echo "Using $APKSIGNER"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
