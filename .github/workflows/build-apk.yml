@@ -52,29 +52,57 @@ jobs:
       - name: Set up Gradle (with cache)
         uses: gradle/actions/setup-gradle@v4
 
-      # Use the Android SDK preinstalled on the GitHub-hosted runner image via
-      # sdkmanager directly. android-actions/setup-android@v3 fails here now
-      # (runners force it onto Node.js 24, under which the action dies before
-      # the build starts — every v1.0.0 run failed at that step), so do not
-      # reintroduce it. app/build.gradle.kts uses compileSdk/targetSdk 37,
-      # newer than what the image ships — install it explicitly. Build-tools
-      # 37 is best-effort: if that package does not exist yet, AGP resolves
-      # its own (licenses are pre-accepted in the image and re-accepted below).
-      - name: Set up Android SDK 37
+      # app/build.gradle.kts uses compileSdk/targetSdk 37, newer than what the
+      # runner image ships — install it explicitly. The ubuntu-latest image
+      # preinstalls the Android SDK (ANDROID_HOME) with cmdline tools and
+      # accepted licenses, so drive its sdkmanager directly instead of a
+      # setup action (android-actions/setup-android@v3 failed on the runner).
+      # Build-tools 37 is best-effort: if that package does not exist yet,
+      # AGP resolves its own.
+      - name: Install Android SDK platform 37
         run: |
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          if ! command -v sdkmanager >/dev/null 2>&1; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -1)"
-            [ -n "$SDKMANAGER" ] && export PATH="$(dirname "$SDKMANAGER"):$PATH"
+          # Locate the preinstalled SDK / sdkmanager across runner layouts.
+          SDK_ROOT=""
+          for base in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "/usr/local/lib/android/sdk" "/opt/android-sdk" "$HOME/Android/Sdk"; do
+            if [ -n "$base" ] && [ -d "$base/cmdline-tools" ]; then SDK_ROOT="$base"; break; fi
+          done
+          SDKMANAGER=""
+          if [ -n "$SDK_ROOT" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | sort | tail -1 || true)"
           fi
-          command -v sdkmanager
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --update || true
-          sdkmanager "platforms;android-37"
-          sdkmanager "build-tools;37.0.0" || echo "::warning::build-tools;37.0.0 unavailable, letting AGP resolve Build Tools"
-          sdkmanager "platform-tools" || true
-          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager || true)"; fi
+          echo "::warning::SDK_ROOT=${SDK_ROOT:-none} SDKMANAGER=${SDKMANAGER:-not-found} ANDROID_HOME=${ANDROID_HOME:-unset}"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found on this runner"
+            exit 1
+          fi
+          "$SDKMANAGER" --version || true
+          if [ -n "$SDK_ROOT" ]; then
+            {
+              echo "ANDROID_HOME=$SDK_ROOT"
+              echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            } >> "$GITHUB_ENV"
+            echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+            echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          # The API 37 platform package is named "platforms;android-37.0" —
+          # there is no "platforms;android-37" package in any channel
+          # (verified against dl.google.com/android/repository/repository2-3.xml;
+          # the wrong name is what sank runs 49673906415/49673539672 with
+          # "Failed to find package 'platforms;android-37'"). It installs to
+          # platforms/android-37, which is what compileSdk 37 looks for.
+          if ! "$SDKMANAGER" "platforms;android-37.0"; then
+            echo "::warning::platforms;android-37.0 not on the stable channel; retrying with --channel=3 (canary)"
+            "$SDKMANAGER" --channel=3 "platforms;android-37.0" \
+              || { echo "::error::platforms;android-37.0 install failed (stable and canary)"; exit 1; }
+          fi
+          test -d "${SDK_ROOT:-/usr/local/lib/android/sdk}/platforms/android-37" \
+            || { echo "::error::platforms/android-37 still missing after install"; exit 1; }
+          "$SDKMANAGER" "build-tools;37.0.0" \
+            || "$SDKMANAGER" --channel=3 "build-tools;37.0.0" \
+            || echo "::warning::build-tools;37.0.0 unavailable, letting AGP resolve Build Tools"
+          ls "${SDK_ROOT:-.}/platforms" || true
 
       # The secrets Gradle plugin reads app/.env (falling back to
       # app/.env.example); neither is committed, so seed both from the tracked
@@ -137,18 +165,26 @@ jobs:
           echo "version_code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "apk_name=crypin-$VERSION_NAME-release.apk" >> "$GITHUB_OUTPUT"
 
+      # Gradle invocations get one retry: first-attempt dependency/plugin
+      # resolution against the Plugin Portal has failed transiently in CI
+      # (run 49673539672 could not resolve foojay-resolver-convention:1.0.0,
+      # which exists on the portal). A genuine build error fails both times.
       - name: Run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --stacktrace
+          ./gradlew testDebugUnitTest --stacktrace \
+            || ./gradlew testDebugUnitTest --stacktrace
 
       # assembleRelease produces app/build/outputs/apk/release/app-release.apk,
       # signed per the RELEASE_KEYSTORE_* env vars configured above.
       - name: Build signed release APK
-        run: >
-          ./gradlew assembleRelease --stacktrace
-          -PversionCode=${{ steps.version.outputs.version_code }}
-          -PversionName=${{ steps.version.outputs.version_name }}
+        run: |
+          ./gradlew assembleRelease --stacktrace \
+            -PversionCode=${{ steps.version.outputs.version_code }} \
+            -PversionName=${{ steps.version.outputs.version_name }} \
+            || ./gradlew assembleRelease --stacktrace \
+              -PversionCode=${{ steps.version.outputs.version_code }} \
+              -PversionName=${{ steps.version.outputs.version_name }}
 
       # Fail loudly if signing ever regresses to an unsigned (uninstallable) APK.
       - name: Verify APK signature

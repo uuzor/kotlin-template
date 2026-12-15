@@ -206,6 +206,63 @@ Back the keystore and passwords up somewhere safe — losing them means future u
 
 ---
 
+## ❓ Hackathon Q&A
+
+### What role does the CoinGecko API play in your project?
+
+CoinGecko is Crypin's market- and security-data backbone — it powers the decisions the app exists to support, not just price display. All calls go through our Tail Brief backend proxy (`tail-brief-api.vercel.app`, client: `TailBriefApiService`), so no API key ever ships in the APK:
+
+- **Live prices & charts** — long-tail Solana token prices, 24h change, and multi-timeframe OHLCV candles (1D / 7D / 30D) on token detail screens.
+- **Pre-swap safety checks** — DEX pool liquidity/volume and trade-impact calculation, mint/freeze authority flags, and top-10 holder concentration feed the OK / Caution / High Risk verdict shown before signing a swap.
+- **Tokenized stocks (RWAs)** — reference stock prices used to compute each Solana tokenized equity's spread % (discount/premium) and pool liquidity.
+- **Earn analytics** — CoinGecko pool OHLCV and liquidity data for the Kamino USDC market, alongside Kamino reserve metrics (APY, TVL, utilisation).
+- **Ambient surfaces** — watchlist/alert evaluation (price thresholds, holder-concentration spikes, RWA divergence) and the Glance home-screen widget are all driven by CoinGecko-sourced metrics.
+
+### How does your app use Solana (Mobile Wallet Adapter / Seeker Connect)?
+
+Crypin uses **Seeker Connect** (`com.solanamobile:seeker-connect` 0.2.0), Solana Mobile's Mobile Wallet Adapter stack:
+
+- **Connect & authorization** — the app builds a `SeekerConnectConfig` with its dApp identity, checks wallet availability (`CERTIFIED` / `OTHER` / `NONE`, e.g. Phantom, Solflare, Seeker Seed Vault), and authorizes a session with the user's wallet.
+- **Sign-in & signing** — SIWS sign-in payloads, message signing, and transaction sign-and-send for Send/Receive/Swap and Solana Pay transfers all happen inside the user's wallet via the `SeekerLink` / `SeekerWallet` API; Crypin itself never holds the user's keys or seed phrase.
+- **Test Wallet fallback** — `FakeSeekerLink`/`FakeWalletController` implement the same `SeekerLink` interface in-app, so every wallet flow (connect → sign-in → sign tx) can be demoed and unit-tested (`FakeWalletTest`) on devices/emulators with no MWA wallet installed.
+- **Solana Pay entry points** — `solana:` deep links, CameraX/ML Kit QR scans, and NFC NDEF taps parse a payment request and hand it into the same confirm-and-sign flow; signing still goes through MWA.
+
+### Team members' X handles
+
+| Member | GitHub | X (Twitter) |
+| :--- | :--- | :--- |
+| Project owner | [@uuzor](https://github.com/uuzor) | _TODO: add X handle_ |
+
+<!-- TODO: replace the X cell above with the team's X (Twitter) handle(s), one row per member. -->
+
+### Any feedback on building with the CoinGecko API?
+
+**What worked well**
+
+- **Breadth in one API.** Prices, OHLCV, DEX pools, holder distribution, contract-authority/security flags, and RWA reference prices all come from CoinGecko — the app's entire safety-check feature (liquidity, trade impact %, mint/freeze risk, top-10 concentration) maps directly onto it.
+- **Long-tail coverage.** Obscure Solana tokens and tokenized stocks that most dashboards ignore are exactly what our users need checked; CoinGecko's on-chain data made that a first-class flow instead of a scrape-and-pray fallback.
+- **Multi-timeframe OHLCV** (1D/7D/30D) dropped straight into native charts, token detail, and the Kamino pool view.
+
+**What we had to design around**
+
+- **No keys in a mobile client.** Shipping a CoinGecko API key inside an APK would expose it to extraction, so every call is proxied through our own backend (`tail-brief-api.vercel.app`), which also gives us a place to cache and shape responses. A documented, recommended pattern for “mobile app + API key” would help other builders.
+- **Uneven long-tail data.** Thin/new pools may have sparse holders, liquidity, or OHLCV history. The app has to degrade gracefully — showing “—”/caution states and stale-data handling offline — rather than blank screens.
+- **Rate-limit headroom matters at hackathon pace.** Demo builds, widget refreshes, and background alert workers all poll market data; clear quota/rate-limit headers and a hackathon/demo tier would make that planning much easier. More prominent deprecation notices for changing endpoints would also help.
+
+**In one line:** CoinGecko's on-chain intelligence endpoints are what let a phone app answer “is this swap safe?” in seconds — clearer proxy/rate-limit guidance for mobile would make that pattern the default, not something every team reinvents.
+
+### Anything else? (links & extra info)
+
+- **📥 Installable APK (GitHub Release):** [latest release download](https://github.com/uuzor/kotlin-template/releases/latest/download/crypin-release.apk) · [v1.0.0 release page](https://github.com/uuzor/kotlin-template/releases/tag/v1.0.0) · [all releases](https://github.com/uuzor/kotlin-template/releases)
+- **Product pitch & judging alignment:** [pitch.md](pitch.md) — one-line pitch, “why it only works on a phone”, and the [3-minute demo flow](#-3-minute-demo-flow)
+- **Design & technical notes:** [UI_AUDIT.md](UI_AUDIT.md) · [Findings.md](Findings.md)
+- **Backend data proxy:** [tail-brief-api.vercel.app](https://tail-brief-api.vercel.app) (CoinGecko calls are proxied here; no keys in the app)
+- **CoinGecko API docs:** [docs.coingecko.com](https://docs.coingecko.com)
+- **Solana Mobile / Seeker Connect docs:** [docs.solanamobile.com](https://docs.solanamobile.com)
+- **Kamino:** [kamino.finance](https://kamino.finance)
+
+---
+
 ## 📁 Project layout
 
 ```
