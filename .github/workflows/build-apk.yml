@@ -44,7 +44,7 @@ jobs:
 
       # gradle/gradle-daemon-jvm.properties pins toolchainVersion=21.
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -52,17 +52,29 @@ jobs:
       - name: Set up Gradle (with cache)
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      # app/build.gradle.kts uses compileSdk/targetSdk 37, newer than what the
-      # runner image ships — install it explicitly. Build-tools 37 is
-      # best-effort: if that package does not exist yet, AGP resolves its own.
-      - name: Install Android SDK 37
+      # Use the Android SDK preinstalled on the GitHub-hosted runner image via
+      # sdkmanager directly. android-actions/setup-android@v3 fails here now
+      # (runners force it onto Node.js 24, under which the action dies before
+      # the build starts — every v1.0.0 run failed at that step), so do not
+      # reintroduce it. app/build.gradle.kts uses compileSdk/targetSdk 37,
+      # newer than what the image ships — install it explicitly. Build-tools
+      # 37 is best-effort: if that package does not exist yet, AGP resolves
+      # its own (licenses are pre-accepted in the image and re-accepted below).
+      - name: Set up Android SDK 37
         run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -1)"
+            [ -n "$SDKMANAGER" ] && export PATH="$(dirname "$SDKMANAGER"):$PATH"
+          fi
+          command -v sdkmanager
           yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --update || true
           sdkmanager "platforms;android-37"
           sdkmanager "build-tools;37.0.0" || echo "::warning::build-tools;37.0.0 unavailable, letting AGP resolve Build Tools"
+          sdkmanager "platform-tools" || true
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
 
       # The secrets Gradle plugin reads app/.env (falling back to
       # app/.env.example); neither is committed, so seed both from the tracked
@@ -141,7 +153,7 @@ jobs:
       # Fail loudly if signing ever regresses to an unsigned (uninstallable) APK.
       - name: Verify APK signature
         run: |
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)"
           echo "Using $APKSIGNER"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
