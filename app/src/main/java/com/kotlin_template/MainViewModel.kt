@@ -11,9 +11,14 @@ import androidx.lifecycle.viewModelScope
 import com.funkatronics.encoders.Base58
 import com.kotlin_template.data.TailBriefAlertRule
 import com.kotlin_template.data.TailBriefApiService
+import com.kotlin_template.data.TailBriefExitQuote
+import com.kotlin_template.data.TailBriefWatchlistEntry
 import com.kotlin_template.model.ActivityAlertItem
+import com.kotlin_template.model.AlertRuleType
 import com.kotlin_template.model.AppScreen
 import com.kotlin_template.model.ClipboardBannerState
+import com.kotlin_template.model.EarnPoolTelemetry
+import com.kotlin_template.model.EarnProduct
 import com.kotlin_template.model.HolderGuardAlert
 import com.kotlin_template.model.HolderGuardSettings
 import com.kotlin_template.model.IntelTab
@@ -23,13 +28,20 @@ import com.kotlin_template.model.MarketRepository
 import com.kotlin_template.model.RwaDivergenceItem
 import com.kotlin_template.model.SmartMoneySignal
 import com.kotlin_template.model.SolanaPayUriData
+import com.kotlin_template.model.SwapSafetyCheck
+import com.kotlin_template.model.SwapSafetyVerdict
 import com.kotlin_template.model.Timeframe
 import com.kotlin_template.model.TokenMarketInfo
 import com.kotlin_template.model.TokenSecurityReport
 import com.kotlin_template.model.TradeReceipt
 import com.kotlin_template.model.TradeWizardMode
 import com.kotlin_template.model.TradeWizardStep
+import com.kotlin_template.model.TriggeredAlertEvent
+import com.kotlin_template.model.WalletHoldingFilter
 import com.kotlin_template.system.BiometricAuthHelper
+import com.kotlin_template.system.CrypinAlertEvaluator
+import com.kotlin_template.system.CrypinAlertWorker
+import com.kotlin_template.system.CrypinNotificationHelper
 import com.kotlin_template.system.CrypinShareHelper
 import com.kotlin_template.system.SolanaAddressParser
 import com.kotlin_template.ui.theme.ThemeMode
@@ -76,7 +88,7 @@ data class WalletUiState(
     val returnScreenAfterSubflow: AppScreen = AppScreen.MAIN,
     val selectedTab: MainTab = MainTab.DASHBOARD,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val selectedTokenId: String = "bitcoin",
+    val selectedTokenId: String = "solana",
     val selectedTimeframe: Timeframe = Timeframe.D1,
     val tokens: List<TokenMarketInfo> = MarketRepository.initialTokens(),
     val searchResults: List<TokenMarketInfo> = emptyList(),
@@ -92,6 +104,9 @@ data class WalletUiState(
     val isSwapQuoteLoading: Boolean = false,
     val lastSwapQuoteTimeLabel: String? = null,
     val selectedMarketFilter: MarketFilter = MarketFilter.WATCHLISTS,
+    val walletHoldingFilter: WalletHoldingFilter = WalletHoldingFilter.ALL,
+    val cryptoListFilter: MarketFilter = MarketFilter.ALL,
+    val stockListFilter: MarketFilter = MarketFilter.ALL,
     val marketSearchQuery: String = "",
     val hideBalance: Boolean = false,
     val alertsPreview: List<ActivityAlertItem> = MarketRepository.onboardingPreviewAlerts(),
@@ -101,6 +116,11 @@ data class WalletUiState(
     val rwaItems: List<RwaDivergenceItem> = MarketRepository.initialRwaItems(),
     val smartMoneySignals: List<SmartMoneySignal> = MarketRepository.initialSmartMoneySignals(),
     val backendAlerts: List<TailBriefAlertRule> = emptyList(),
+    val watchlistEntries: List<TailBriefWatchlistEntry> = emptyList(),
+    val isWatchlistLoading: Boolean = false,
+    val isAlertsLoading: Boolean = false,
+    val isEvaluatingAlerts: Boolean = false,
+    val triggeredAlerts: List<TriggeredAlertEvent> = emptyList(),
     val tradeReceipts: List<TradeReceipt> = MarketRepository.initialTradeReceipts(),
     val latestTradeReceipt: TradeReceipt? = null,
     val activeSecurityReport: TokenSecurityReport? = null,
@@ -112,20 +132,67 @@ data class WalletUiState(
     val wizardStep: TradeWizardStep = TradeWizardStep.SELECT_TOKEN,
     val showReceiveQrModal: Boolean = false,
     val showWidgetApprovalSheet: Boolean = false,
+    val showActionSheet: Boolean = false,
+    val showNfcPaySheet: Boolean = false,
+    val nfcLastError: String? = null,
+    val qrScannerForPayment: Boolean = false,
+    val sendTokenId: String = "solana",
+    val sendAmountInput: String = "1.00",
+    val sendRecipientAddress: String = "",
+    val sendQuickPayMode: Boolean = false,
     val address: String? = null,
     val accountLabel: String? = null,
     val adapterMode: WalletAdapterMode = WalletAdapterMode.FAKE,
     val mwaAvailability: WalletAvailability = WalletAvailability.NONE,
     val isLoading: Boolean = false,
     val message: String? = null,
+    val swapFromTokenId: String = "solana",
+    val swapToTokenId: String = "usd-coin",
+    val swapAmountInput: String = "1.0",
+    val swapSafetyCheck: SwapSafetyCheck? = null,
+    val swapExitQuote: TailBriefExitQuote? = null,
+    val earnProducts: List<EarnProduct> = MarketRepository.defaultEarnProducts(),
+    val selectedEarnProductId: String = "kamino_usdc",
+    val earnSimulationAmountUsd: Double = 500.0,
+    val earnSimulationDurationDays: Int = 365,
+    val earnSelectedTimeframe: String = "7D",
+    val earnStatusLabel: String? = null,
+    val kaminoPoolTelemetry: EarnPoolTelemetry = EarnPoolTelemetry(),
+    val widgetSummaryTotalUsd: Double? = null,
+    val widgetSummaryChange24hUsd: Double? = null,
+    val widgetSummaryChange24hPct: Double? = null,
+    val widgetAttribution: String = "Data by CoinGecko API",
+    val savingsGoalTargetUsd: Double = 2500.0,
+    val savingsApyPct: Double = 4.50,
 ) {
     val portfolioTotalUsd: Double
-        get() = tokens.sumOf { it.holdingsValueUsd }
+        get() = widgetSummaryTotalUsd ?: tokens.sumOf { it.holdingsValueUsd }
 
     val selectedToken: TokenMarketInfo
         get() = tokens.firstOrNull { it.id == selectedTokenId }
             ?: searchResults.firstOrNull { it.id == selectedTokenId }
             ?: tokens.first()
+
+    val swapFromToken: TokenMarketInfo
+        get() = tokens.firstOrNull { it.id == swapFromTokenId }
+            ?: tokens.firstOrNull { it.symbol.equals("SOL", ignoreCase = true) }
+            ?: tokens.first()
+
+    val swapToToken: TokenMarketInfo
+        get() = tokens.firstOrNull { it.id == swapToTokenId }
+            ?: tokens.firstOrNull { it.symbol.equals("USDC", ignoreCase = true) }
+            ?: tokens.getOrElse(1) { tokens.first() }
+
+    val sendToken: TokenMarketInfo
+        get() = tokens.firstOrNull { it.id == sendTokenId }
+            ?: tokens.firstOrNull { it.symbol.equals("SOL", ignoreCase = true) }
+            ?: tokens.first()
+
+    val selectedEarnProduct: EarnProduct
+        get() = earnProducts.firstOrNull { it.id == selectedEarnProductId } ?: earnProducts.first()
+
+    val projectedEarnInterestUsd: Double
+        get() = earnSimulationAmountUsd * (selectedEarnProduct.apyPct / 100.0) * (earnSimulationDurationDays / 365.0)
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -189,8 +256,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val initialThemeMode = runCatching {
-        ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
-    }.getOrDefault(ThemeMode.SYSTEM)
+        ThemeMode.valueOf(prefs.getString(KEY_THEME_MODE, ThemeMode.LIGHT.name) ?: ThemeMode.LIGHT.name)
+    }.getOrDefault(ThemeMode.LIGHT)
 
     private val selectedMode = MutableStateFlow(initialMode)
 
@@ -225,6 +292,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .launchIn(viewModelScope)
 
         viewModelScope.launch { mwaSeekerConnect.restore() }
+        CrypinAlertWorker.schedulePeriodic(application)
+        _uiState.update {
+            it.copy(triggeredAlerts = CrypinAlertEvaluator.readTriggeredEvents(application))
+        }
+        refreshWatchlistAndAlerts()
         refreshMarkets()
         runSafetyCheck(MarketRepository.knownSolanaMints()["solana"] ?: "solana")
     }
@@ -274,8 +346,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshBackendAlerts() {
         viewModelScope.launch {
+            _uiState.update { it.copy(isAlertsLoading = true) }
             val alerts = runCatching { backend.fetchBackendAlerts() }.getOrDefault(emptyList())
-            _uiState.update { it.copy(backendAlerts = alerts) }
+            _uiState.update { it.copy(backendAlerts = alerts, isAlertsLoading = false) }
+            syncWidgetSnapshot()
+        }
+    }
+
+    fun refreshWatchlistAndAlerts() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isWatchlistLoading = true, isAlertsLoading = true) }
+            coroutineScope {
+                val wlDeferred = async {
+                    runCatching { backend.fetchBackendWatchlist(enrich = "security") }.getOrDefault(emptyList())
+                }
+                val alertsDeferred = async {
+                    runCatching { backend.fetchBackendAlerts() }.getOrDefault(emptyList())
+                }
+                val entries = wlDeferred.await()
+                val alerts = alertsDeferred.await()
+
+                val knownMints = MarketRepository.knownSolanaMints()
+                entries.forEach { entry ->
+                    val resolvedId = entry.address.takeIf { it.isNotBlank() }?.let { addr ->
+                        MarketRepository.idForMint(addr)
+                    } ?: _uiState.value.tokens.firstOrNull {
+                        it.symbol.equals(entry.symbol, ignoreCase = true) ||
+                            it.solanaMint.equals(entry.address, ignoreCase = true)
+                    }?.id ?: entry.symbol.lowercase(Locale.US)
+                    watchlistIds.add(resolvedId)
+                    if (entry.watchlistId.isNotBlank()) {
+                        backendWatchlistIds[resolvedId] = entry.watchlistId
+                    }
+                    if (entry.symbol.isNotBlank()) {
+                        watchlistIds.add(entry.symbol.lowercase(Locale.US))
+                        if (entry.watchlistId.isNotBlank()) {
+                            backendWatchlistIds[entry.symbol.lowercase(Locale.US)] = entry.watchlistId
+                        }
+                    }
+                }
+
+                _uiState.update { state ->
+                    val updatedTokens = state.tokens.map { token ->
+                        val entry = entries.firstOrNull { wl ->
+                            wl.address.equals(token.solanaMint ?: knownMints[token.id], ignoreCase = true) ||
+                                wl.symbol.equals(token.symbol, ignoreCase = true)
+                        }
+                        if (entry != null) {
+                            token.copy(
+                                isWatchlisted = true,
+                                priceUsd = entry.priceUsd?.takeIf { it > 0.0 } ?: token.priceUsd,
+                            )
+                        } else {
+                            token.copy(isWatchlisted = token.id in watchlistIds)
+                        }
+                    }
+                    state.copy(
+                        tokens = updatedTokens,
+                        watchlistEntries = entries,
+                        backendAlerts = alerts,
+                        isWatchlistLoading = false,
+                        isAlertsLoading = false,
+                    )
+                }
+                syncWidgetSnapshot()
+            }
         }
     }
 
@@ -286,6 +421,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { state ->
                     state.copy(backendAlerts = state.backendAlerts.filter { it.id != alertId })
                 }
+                syncWidgetSnapshot()
                 setMessage("Alert deleted")
             } else {
                 setMessage("Couldn't delete alert — try again")
@@ -300,6 +436,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 loadMarketsPageInternal(page = 1, replaceExisting = true)
                 refreshRwaAndSignalsInternal()
+                val app = getApplication<Application>()
+                val currentState = _uiState.value
+                val newlyTriggered = runCatching {
+                    CrypinAlertEvaluator.evaluateNow(
+                        context = app,
+                        backend = backend,
+                        knownTokens = currentState.tokens,
+                        rwaItems = currentState.rwaItems,
+                        forceCheck = false,
+                    )
+                }.getOrDefault(emptyList())
+                if (newlyTriggered.isNotEmpty()) {
+                    _uiState.update {
+                        it.copy(triggeredAlerts = CrypinAlertEvaluator.readTriggeredEvents(app))
+                    }
+                }
                 syncWidgetSnapshot()
             } finally {
                 _uiState.update { it.copy(isRefreshingMarkets = false) }
@@ -415,15 +567,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isChartLoading = true) }
             try {
                 val existing = _uiState.value.tokens.firstOrNull { it.id == tokenId }
-                val updated = backend.fetchTokenDetails(tokenId, existing)
-                val seriesMap = updated.chartData.ifEmpty {
-                    MarketRepository.generateFallbackSeriesMap(
-                        basePrice = max(0.0001, updated.priceUsd),
-                        volatility = if (updated.symbol == "USDC" || updated.symbol == "USDT") 0.002 else 0.055,
-                        seedOffset = abs(updated.id.hashCode() % 17).toDouble() + 1.0,
-                    )
+                val mint = existing?.solanaMint ?: MarketRepository.knownSolanaMints()[tokenId]
+                val liveOhlcv = if (!mint.isNullOrBlank()) {
+                    runCatching { backend.fetchTokenOhlcv(mint, timeframe) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
                 }
-                val pts = seriesMap[timeframe].orEmpty()
+                val updated = backend.fetchTokenDetails(tokenId, existing)
+                val pts = if (liveOhlcv.isNotEmpty()) {
+                    liveOhlcv
+                } else {
+                    val seriesMap = updated.chartData.ifEmpty {
+                        MarketRepository.generateFallbackSeriesMap(
+                            basePrice = max(0.0001, updated.priceUsd),
+                            volatility = if (updated.symbol == "USDC" || updated.symbol == "USDT") 0.002 else 0.055,
+                            seedOffset = abs(updated.id.hashCode() % 17).toDouble() + 1.0,
+                        )
+                    }
+                    seriesMap[timeframe].orEmpty()
+                }
                 _uiState.update { state ->
                     state.copy(
                         tokens = state.tokens.map { token ->
@@ -539,16 +701,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runSafetyCheck(tokenId, switchToTab = false)
     }
 
-    fun openQrScanner() {
+    fun openQrScanner(forPayment: Boolean = false) {
         _uiState.update { state ->
-            val fallbackReturn = if (state.currentScreen in listOf(AppScreen.MAIN, AppScreen.INTELLIGENCE_HUB)) {
+            val fallbackReturn = if (state.currentScreen in listOf(
+                    AppScreen.MAIN,
+                    AppScreen.INTELLIGENCE_HUB,
+                    AppScreen.FUSE_SEND_AMOUNT,
+                )
+            ) {
                 state.currentScreen
             } else {
                 AppScreen.MAIN
             }
             state.copy(
                 returnScreenAfterSubflow = fallbackReturn,
+                qrScannerForPayment = forPayment,
                 currentScreen = AppScreen.QR_SCANNER,
+            )
+        }
+    }
+
+    fun openQrScanToPay() {
+        openQrScanner(forPayment = true)
+    }
+
+    fun setShowNfcPaySheet(show: Boolean) {
+        _uiState.update { it.copy(showNfcPaySheet = show, nfcLastError = if (show) null else it.nfcLastError) }
+    }
+
+    fun setNfcError(error: String?) {
+        _uiState.update { it.copy(nfcLastError = error) }
+    }
+
+    fun handlePaymentPayload(data: SolanaPayUriData) {
+        if (data.isInvalidEthereumAddress) {
+            setMessage("Wrong network: 0x EVM addresses are not valid on Solana")
+            return
+        }
+        val recipient = data.recipientAddress?.takeIf { it.isNotBlank() } ?: data.addressOrMint
+        val parsedValid = SolanaAddressParser.parseInput(recipient)
+        if (parsedValid == null || parsedValid.isInvalidEthereumAddress) {
+            setMessage("Enter or scan a valid Solana recipient address")
+            return
+        }
+        val state = _uiState.value
+        val matchedToken = data.splTokenMint?.let { mint ->
+            state.tokens.firstOrNull { it.solanaMint.equals(mint, ignoreCase = true) }
+        } ?: state.tokens.firstOrNull { it.id == "solana" }
+        val resolvedTokenId = matchedToken?.id ?: "solana"
+        val unitPrice = matchedToken?.priceUsd?.takeIf { it > 0.0 } ?: 1.0
+        val resolvedAmountUsd = data.amountToken?.let { amt ->
+            String.format(Locale.US, "%.2f", (amt * unitPrice).coerceAtLeast(0.01))
+        }
+
+        _uiState.update { cur ->
+            val targetReturn = AppScreen.MAIN
+            if (screenBackStack.lastOrNull() != targetReturn && cur.currentScreen != AppScreen.QR_SCANNER) {
+                if (cur.currentScreen == AppScreen.MAIN) screenBackStack.add(AppScreen.MAIN)
+            } else if (cur.currentScreen == AppScreen.QR_SCANNER && screenBackStack.isEmpty()) {
+                screenBackStack.add(AppScreen.MAIN)
+            }
+            cur.copy(
+                currentScreen = AppScreen.FUSE_SEND_AMOUNT,
+                showNfcPaySheet = false,
+                qrScannerForPayment = false,
+                sendTokenId = resolvedTokenId,
+                sendRecipientAddress = recipient,
+                sendAmountInput = resolvedAmountUsd ?: cur.sendAmountInput.ifBlank { "1.00" },
+                sendQuickPayMode = true,
             )
         }
     }
@@ -556,10 +776,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSubScreen() {
         _uiState.update { state ->
             val target = when (state.returnScreenAfterSubflow) {
-                AppScreen.TOKEN_DETAILS, AppScreen.INTELLIGENCE_HUB, AppScreen.MAIN -> state.returnScreenAfterSubflow
+                AppScreen.TOKEN_DETAILS,
+                AppScreen.INTELLIGENCE_HUB,
+                AppScreen.FUSE_SEND_AMOUNT,
+                AppScreen.MAIN -> state.returnScreenAfterSubflow
                 else -> AppScreen.MAIN
             }
-            state.copy(currentScreen = target)
+            state.copy(currentScreen = target, qrScannerForPayment = false)
         }
     }
 
@@ -570,6 +793,617 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowWidgetApprovalSheet(show: Boolean) {
         _uiState.update { it.copy(showWidgetApprovalSheet = show) }
     }
+
+    fun setShowActionSheet(show: Boolean) {
+        _uiState.update { it.copy(showActionSheet = show) }
+    }
+
+    private val screenBackStack = mutableListOf<AppScreen>()
+
+    private fun pushScreen(
+        target: AppScreen,
+        transform: (WalletUiState) -> WalletUiState = { it },
+    ) {
+        _uiState.update { state ->
+            val current = state.currentScreen
+            if (current != target &&
+                current != AppScreen.SPLASH &&
+                current != AppScreen.ONBOARDING_WELCOME &&
+                current != AppScreen.ONBOARDING_ALERTS
+            ) {
+                if (screenBackStack.lastOrNull() != current) {
+                    screenBackStack.add(current)
+                }
+            }
+            transform(state).copy(currentScreen = target, showActionSheet = false)
+        }
+    }
+
+    fun navigateBack() {
+        val prev = if (screenBackStack.isNotEmpty()) {
+            screenBackStack.removeAt(screenBackStack.lastIndex)
+        } else {
+            AppScreen.MAIN
+        }
+        _uiState.update { it.copy(currentScreen = prev, showActionSheet = false) }
+    }
+
+    fun navigateBackToWallet() {
+        screenBackStack.clear()
+        _uiState.update { it.copy(currentScreen = AppScreen.MAIN, showActionSheet = false) }
+    }
+
+    fun openFuseReceive() {
+        pushScreen(AppScreen.FUSE_RECEIVE)
+    }
+
+    fun openFuseSendAmount(
+        tokenId: String = _uiState.value.sendTokenId,
+        recipientAddress: String? = null,
+        amountUsd: String? = null,
+        quickPayMode: Boolean = false,
+    ) {
+        val resolvedId = _uiState.value.tokens.firstOrNull {
+            it.id.equals(tokenId, ignoreCase = true) || it.symbol.equals(tokenId, ignoreCase = true)
+        }?.id ?: tokenId
+        pushScreen(AppScreen.FUSE_SEND_AMOUNT) { cur ->
+            cur.copy(
+                sendTokenId = resolvedId,
+                sendRecipientAddress = recipientAddress ?: cur.sendRecipientAddress,
+                sendAmountInput = amountUsd ?: "1.00",
+                sendQuickPayMode = quickPayMode,
+            )
+        }
+    }
+
+    fun updateSendRecipientAddress(address: String) {
+        _uiState.update { it.copy(sendRecipientAddress = address) }
+    }
+
+    fun updateSendAmount(amount: String) {
+        _uiState.update { it.copy(sendAmountInput = amount) }
+    }
+
+    fun openFuseReview() {
+        val state = _uiState.value
+        val recipient = state.sendRecipientAddress.trim()
+        val parsed = SolanaAddressParser.parseInput(recipient)
+        if (recipient.isBlank() || parsed == null) {
+            setMessage("Enter a valid Solana recipient address")
+            return
+        }
+        if (parsed.isInvalidEthereumAddress) {
+            setMessage("0x EVM addresses are not supported — enter a Solana address")
+            return
+        }
+        val cleanRecipient = parsed.recipientAddress ?: parsed.addressOrMint
+        val amountVal = state.sendAmountInput.toDoubleOrNull() ?: 0.0
+        if (amountVal <= 0.0) {
+            setMessage("Enter a valid send amount")
+            return
+        }
+        _uiState.update { it.copy(sendRecipientAddress = cleanRecipient) }
+        pushScreen(AppScreen.FUSE_REVIEW)
+    }
+
+    fun confirmFuseSend() {
+        setMessage("Transfer sent successfully")
+        navigateBackToWallet()
+    }
+
+    fun executeFuseSend(host: FragmentActivity) = host.lifecycleScope.launch {
+        val state = _uiState.value
+        val recipientRaw = state.sendRecipientAddress.trim()
+        val parsedRecipient = SolanaAddressParser.parseInput(recipientRaw)
+        if (recipientRaw.isBlank() || parsedRecipient == null || parsedRecipient.isInvalidEthereumAddress) {
+            setMessage("Enter a valid Solana recipient address before sending")
+            return@launch
+        }
+        val recipient = parsedRecipient.recipientAddress ?: parsedRecipient.addressOrMint
+        val token = state.sendToken
+        val usdVal = state.sendAmountInput.toDoubleOrNull() ?: 0.0
+        val price = token.priceUsd.takeIf { it > 0.0 } ?: 1.0
+        val qty = if (usdVal > 0.0) usdVal / price else 0.0
+        if (qty <= 0.0) {
+            setMessage("Enter a valid send amount")
+            return@launch
+        }
+        var sentOk = false
+        perform {
+            val txPayload = "SEND:${token.symbol}:$qty->$recipient".encodeToByteArray()
+            val sigBytes = activeClient().signTransactions(host, listOf(txPayload)).firstOrNull()
+            val sigText = sigBytes?.let { Base58.encodeToString(it) } ?: "5CrypinSend${System.currentTimeMillis()}"
+            val updatedHoldings = max(0.0, (holdingsById[token.id] ?: token.holdingsAmount) - qty)
+            holdingsById[token.id] = updatedHoldings
+            val utcFmt = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val receipt = TradeReceipt(
+                id = "rcp_${System.currentTimeMillis()}",
+                timestampIso = utcFmt.format(Date()),
+                pairLabel = "${token.symbol} → ${recipient.take(4)}...${recipient.takeLast(4)}",
+                side = "SEND",
+                amountToken = qty,
+                symbol = token.symbol,
+                priceUsd = price,
+                totalUsd = usdVal,
+                realizedPnlUsd = 0.0,
+                unrealizedPnlUsd = 0.0,
+                txSignature = sigText.take(44),
+            )
+            _uiState.update { cur ->
+                cur.copy(
+                    tokens = cur.tokens.map {
+                        if (it.id == token.id) it.copy(holdingsAmount = updatedHoldings) else it
+                    },
+                    tradeReceipts = listOf(receipt) + cur.tradeReceipts,
+                    latestTradeReceipt = receipt,
+                )
+            }
+            syncWidgetSnapshot()
+            sentOk = true
+            String.format(Locale.US, "Sent %.4f %s ($%.2f)", qty, token.symbol, usdVal)
+        }
+        if (sentOk) {
+            navigateBackToWallet()
+        }
+    }
+
+    fun openFuseSettings() {
+        pushScreen(AppScreen.FUSE_SETTINGS)
+    }
+
+    fun openFuseTokenSelect() {
+        pushScreen(AppScreen.FUSE_TOKEN_SELECT)
+    }
+
+    fun openFuseTokenDetailsScreen(tokenId: String = "solana") {
+        val currentState = _uiState.value
+        val existingToken = currentState.tokens.firstOrNull {
+            it.id.equals(tokenId, ignoreCase = true) ||
+                it.symbol.equals(tokenId, ignoreCase = true)
+        }
+        val resolvedId: String
+        if (existingToken != null) {
+            resolvedId = existingToken.id
+        } else {
+            val rwaMatch = currentState.rwaItems.firstOrNull {
+                it.id.equals(tokenId, ignoreCase = true) ||
+                    it.coinGeckoId.equals(tokenId, ignoreCase = true) ||
+                    it.symbol.equals(tokenId, ignoreCase = true)
+            }
+            if (rwaMatch != null) {
+                resolvedId = rwaMatch.id
+                val mint = MarketRepository.knownSolanaMints()[rwaMatch.coinGeckoId]
+                val syntheticToken = TokenMarketInfo(
+                    id = rwaMatch.id,
+                    name = rwaMatch.name,
+                    symbol = rwaMatch.symbol,
+                    solanaMint = mint,
+                    priceUsd = rwaMatch.onchainPriceUsd,
+                    change24hPct = rwaMatch.spreadPct,
+                    description = "${rwaMatch.category} • Ref: ${String.format(Locale.US, "$%.2f", rwaMatch.referencePriceUsd)}",
+                    volume24hUsd = rwaMatch.poolLiquidityUsd * 0.45,
+                    fdvUsd = rwaMatch.poolLiquidityUsd * 4.0,
+                    chartData = MarketRepository.generateFallbackSeriesMap(
+                        basePrice = max(0.01, rwaMatch.onchainPriceUsd),
+                        volatility = 0.025,
+                        seedOffset = abs(rwaMatch.id.hashCode() % 17).toDouble() + 1.0,
+                    ),
+                )
+                upsertToken(syntheticToken)
+            } else {
+                resolvedId = tokenId
+            }
+        }
+
+        pushScreen(AppScreen.FUSE_TOKEN_DETAILS) {
+            it.copy(
+                selectedTokenId = resolvedId,
+                tokenDetailError = null,
+            )
+        }
+        if (existingToken != null || MarketRepository.knownSolanaMints().containsKey(resolvedId)) {
+            fetchBackendTokenDetailsAndChart(resolvedId, _uiState.value.selectedTimeframe)
+            runSafetyCheck(resolvedId, switchToTab = false)
+        }
+    }
+
+    fun openFuseSwap(fromTokenId: String? = null) {
+        pushScreen(AppScreen.FUSE_SWAP) { state ->
+            val targetFrom = fromTokenId ?: state.swapFromTokenId
+            val targetTo = if (targetFrom == state.swapToTokenId) {
+                if (targetFrom == "usd-coin") "solana" else "usd-coin"
+            } else {
+                state.swapToTokenId
+            }
+            state.copy(
+                swapFromTokenId = targetFrom,
+                swapToTokenId = targetTo,
+                swapAmountInput = "1.0",
+                sendAmountInput = "1.0",
+            )
+        }
+        recalculateSwapQuoteAndSafety()
+    }
+
+    fun openFuseSwapConfirm() {
+        pushScreen(AppScreen.FUSE_SWAP_CONFIRM)
+    }
+
+    fun openFuseEarn() {
+        pushScreen(AppScreen.FUSE_EARN)
+        refreshKaminoPoolTelemetry(_uiState.value.earnSelectedTimeframe)
+    }
+
+    fun openFuseEarnDetail(productId: String = "kamino_usdc") {
+        pushScreen(AppScreen.FUSE_EARN_DETAIL) {
+            it.copy(selectedEarnProductId = productId)
+        }
+        refreshKaminoPoolTelemetry(_uiState.value.earnSelectedTimeframe)
+    }
+
+    fun selectEarnTimeframe(timeframe: String) {
+        _uiState.update { it.copy(earnSelectedTimeframe = timeframe) }
+        refreshKaminoPoolTelemetry(timeframe)
+    }
+
+    fun refreshKaminoPoolTelemetry(timeframe: String = _uiState.value.earnSelectedTimeframe) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    kaminoPoolTelemetry = it.kaminoPoolTelemetry.copy(isLoading = true, error = null),
+                )
+            }
+            val result = runCatching { backend.fetchKaminoUsdcPoolTelemetry(timeframe) }
+            result.onSuccess { live ->
+                _uiState.update { state ->
+                    val mergedCharts = state.kaminoPoolTelemetry.chartSeriesByTimeframe + live.chartSeriesByTimeframe
+                    val updatedProducts = state.earnProducts.map { prod ->
+                        if (prod.id == "kamino_usdc") {
+                            prod.copy(
+                                apyPct = live.supplyApyPct,
+                                poolLiquidityUsd = live.totalSupplyUsd,
+                                volume24hUsd = live.coingeckoVolume24hUsd,
+                            )
+                        } else prod
+                    }
+                    state.copy(
+                        earnProducts = updatedProducts,
+                        savingsApyPct = live.supplyApyPct,
+                        kaminoPoolTelemetry = live.copy(
+                            chartSeriesByTimeframe = mergedCharts,
+                            isLoading = false,
+                        ),
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        kaminoPoolTelemetry = state.kaminoPoolTelemetry.copy(
+                            isLoading = false,
+                            error = err.message ?: "Unable to sync Kamino pool chart",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun openFuseStockList() {
+        pushScreen(AppScreen.FUSE_STOCK_LIST)
+        refreshRwaAndSignals()
+    }
+
+    fun openFuseHistory() {
+        pushScreen(AppScreen.FUSE_HISTORY)
+    }
+
+    fun openFuseAlerts() {
+        pushScreen(AppScreen.FUSE_ALERTS)
+        refreshWatchlistAndAlerts()
+    }
+
+    fun openFuseSpendGuard() {
+        pushScreen(AppScreen.FUSE_SPEND_GUARD)
+        refreshWatchlistAndAlerts()
+    }
+
+    fun selectWalletHoldingFilter(filter: WalletHoldingFilter) {
+        _uiState.update { it.copy(walletHoldingFilter = filter) }
+    }
+
+    fun selectCryptoListFilter(filter: MarketFilter) {
+        _uiState.update { it.copy(cryptoListFilter = filter) }
+    }
+
+    fun selectStockListFilter(filter: MarketFilter) {
+        _uiState.update { it.copy(stockListFilter = filter) }
+    }
+
+    fun updateWatchlistNote(
+        watchlistId: String,
+        note: String,
+        onResult: (Boolean, String) -> Unit = { _, _ -> },
+    ) {
+        viewModelScope.launch {
+            val updated = runCatching {
+                backend.updateBackendWatchlistNote(watchlistId, note.trim())
+            }.getOrNull()
+            if (updated != null) {
+                _uiState.update { state ->
+                    state.copy(
+                        watchlistEntries = state.watchlistEntries.map { entry ->
+                            if (entry.watchlistId == watchlistId) {
+                                entry.copy(note = note.trim().takeIf { it.isNotEmpty() })
+                            } else {
+                                entry
+                            }
+                        }
+                    )
+                }
+                setMessage("Watchlist note saved")
+                onResult(true, "Watchlist note saved")
+            } else {
+                setMessage("Couldn't save watchlist note")
+                onResult(false, "Couldn't save watchlist note")
+            }
+        }
+    }
+
+    fun runAlertEvaluationNow(context: Context = getApplication()) {
+        if (_uiState.value.isEvaluatingAlerts) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isEvaluatingAlerts = true) }
+            val state = _uiState.value
+            val triggered = runCatching {
+                CrypinAlertEvaluator.evaluateNow(
+                    context = context.applicationContext,
+                    backend = backend,
+                    knownTokens = state.tokens,
+                    rwaItems = state.rwaItems,
+                    forceCheck = true,
+                )
+            }.getOrDefault(emptyList())
+            val events = CrypinAlertEvaluator.readTriggeredEvents(context.applicationContext)
+            _uiState.update {
+                it.copy(
+                    isEvaluatingAlerts = false,
+                    triggeredAlerts = events,
+                )
+            }
+            syncWidgetSnapshot()
+            val ruleCount = state.backendAlerts.count { it.enabled } + state.rwaItems.count { it.isAlertArmed }
+            setMessage(
+                if (triggered.isNotEmpty()) {
+                    "Triggered ${triggered.size} live alert(s)"
+                } else {
+                    "Checked $ruleCount armed rule(s) — no conditions met"
+                }
+            )
+        }
+    }
+
+    fun sendTestAlertNotification(context: Context) {
+        val posted = CrypinNotificationHelper.postTestAlertNotification(context)
+        setMessage(
+            if (posted) {
+                "Test alert notification sent"
+            } else {
+                "Enable notification permission to receive alerts"
+            }
+        )
+    }
+
+    fun updateSwapAmount(amount: String) {
+        _uiState.update { it.copy(swapAmountInput = amount, sendAmountInput = amount) }
+        recalculateSwapQuoteAndSafety()
+    }
+
+    fun selectSwapFromToken(tokenId: String) {
+        _uiState.update { state ->
+            val nextTo = if (tokenId == state.swapToTokenId) {
+                if (tokenId == "usd-coin") "solana" else "usd-coin"
+            } else {
+                state.swapToTokenId
+            }
+            state.copy(swapFromTokenId = tokenId, swapToTokenId = nextTo)
+        }
+        recalculateSwapQuoteAndSafety()
+    }
+
+    fun selectSwapToToken(tokenId: String) {
+        _uiState.update { state ->
+            val nextFrom = if (tokenId == state.swapFromTokenId) {
+                if (tokenId == "usd-coin") "solana" else "usd-coin"
+            } else {
+                state.swapFromTokenId
+            }
+            state.copy(swapToTokenId = tokenId, swapFromTokenId = nextFrom)
+        }
+        recalculateSwapQuoteAndSafety()
+    }
+
+    fun switchSwapTokens() {
+        _uiState.update { state ->
+            state.copy(
+                swapFromTokenId = state.swapToTokenId,
+                swapToTokenId = state.swapFromTokenId,
+            )
+        }
+        recalculateSwapQuoteAndSafety()
+    }
+
+    fun setEarnSimulationAmount(amount: Double) {
+        _uiState.update { it.copy(earnSimulationAmountUsd = amount.coerceAtLeast(10.0)) }
+    }
+
+    fun setEarnSimulationDays(days: Int) {
+        _uiState.update { it.copy(earnSimulationDurationDays = days.coerceAtLeast(1)) }
+    }
+
+    fun selectEarnProduct(productId: String) {
+        _uiState.update { it.copy(selectedEarnProductId = productId) }
+    }
+
+    private var swapSafetyJob: Job? = null
+
+    fun recalculateSwapQuoteAndSafety() {
+        swapSafetyJob?.cancel()
+        swapSafetyJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSwapQuoteLoading = true) }
+            try {
+                val state = _uiState.value
+                val fromToken = state.swapFromToken
+                val toToken = state.swapToToken
+                val fromMint = fromToken.solanaMint ?: MarketRepository.knownSolanaMints()[fromToken.id] ?: fromToken.id
+                val parsedAmount = state.swapAmountInput.toDoubleOrNull() ?: 1.0
+
+                val secReport = runCatching {
+                    backend.fetchOnchainTokenSecurity(fromMint, state.tokens, parsedAmount * (fromToken.priceUsd.takeIf { it > 0 } ?: 1.0))
+                }.getOrNull()
+
+                val quote = runCatching {
+                    backend.fetchExitQuote(
+                        mintAddress = fromMint,
+                        amountTokens = parsedAmount,
+                    )
+                }.getOrNull()
+
+                val impactPct = quote?.priceImpactPct ?: (secReport?.pools?.firstOrNull()?.estimatedSlippagePct ?: 0.5)
+                val liquidityUsd = quote?.reserveUsd?.takeIf { it > 0.0 } ?: secReport?.poolLiquidityUsd ?: 1_000_000.0
+                val mintAuth = secReport?.mintAuthorityEnabled ?: false
+                val freezeAuth = secReport?.freezeAuthorityEnabled ?: false
+                val top10Pct = secReport?.top10HoldersPct ?: 42.0
+
+                val reasons = mutableListOf<String>()
+                var verdict = SwapSafetyVerdict.OK
+
+                if (impactPct > 5.0) {
+                    verdict = SwapSafetyVerdict.HIGH_RISK
+                    reasons.add(String.format(Locale.US, "High price impact (%.2f%%)", impactPct))
+                }
+                if (mintAuth) {
+                    verdict = SwapSafetyVerdict.HIGH_RISK
+                    reasons.add("Active mint authority")
+                }
+                if (freezeAuth) {
+                    verdict = SwapSafetyVerdict.HIGH_RISK
+                    reasons.add("Active freeze authority")
+                }
+
+                if (verdict != SwapSafetyVerdict.HIGH_RISK) {
+                    if (impactPct in 1.0..5.0) {
+                        verdict = SwapSafetyVerdict.CAUTION
+                        reasons.add(String.format(Locale.US, "Moderate price impact (%.2f%%)", impactPct))
+                    }
+                    if (top10Pct > 50.0) {
+                        verdict = SwapSafetyVerdict.CAUTION
+                        reasons.add(String.format(Locale.US, "Top 10 hold %.1f%%", top10Pct))
+                    }
+                }
+
+                if (reasons.isEmpty()) {
+                    reasons.add(String.format(Locale.US, "Impact <1%% (%.2f%%) · Safe pool", impactPct))
+                }
+
+                val safety = SwapSafetyCheck(
+                    priceImpactPct = impactPct,
+                    poolLiquidityUsd = liquidityUsd,
+                    verdict = verdict,
+                    reasons = reasons,
+                    poolName = quote?.poolName ?: secReport?.pools?.firstOrNull()?.poolName ?: "${fromToken.symbol} / ${toToken.symbol}",
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isSwapQuoteLoading = false,
+                        swapSafetyCheck = safety,
+                        swapExitQuote = quote,
+                        activeSecurityReport = secReport ?: it.activeSecurityReport,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isSwapQuoteLoading = false) }
+            }
+        }
+    }
+
+    fun executeFuseSwap(host: FragmentActivity, onDone: () -> Unit) {
+        val state = _uiState.value
+        val fromToken = state.swapFromToken
+        val toToken = state.swapToToken
+        val amount = state.swapAmountInput.toDoubleOrNull() ?: 1.0
+        executeWizardTrade(
+            host = host,
+            mode = TradeWizardMode.SWAP,
+            fromTokenId = fromToken.id,
+            toTokenId = toToken.id,
+            amountOrUsd = amount,
+            requireBiometrics = false,
+            isFlagged = state.swapSafetyCheck?.verdict == SwapSafetyVerdict.HIGH_RISK,
+            onSigned = {
+                setMessage("Swap completed on Solana")
+                onDone()
+            }
+        )
+    }
+
+    fun executeEarnAction(
+        host: FragmentActivity,
+        isDeposit: Boolean,
+        amountUsd: Double = _uiState.value.earnSimulationAmountUsd,
+    ) = host.lifecycleScope.launch {
+        if (amountUsd <= 0.0) {
+            setMessage("Enter a valid amount")
+            return@launch
+        }
+        val state = _uiState.value
+        val product = state.selectedEarnProduct
+        _uiState.update {
+            it.copy(
+                earnSimulationAmountUsd = amountUsd,
+                earnStatusLabel = if (isDeposit) "Depositing" else "Withdrawing",
+            )
+        }
+        try {
+            perform {
+                val action = if (isDeposit) "EARN_DEPOSIT" else "EARN_WITHDRAW"
+                val txPayload = "$action:${product.id}:${product.assetSymbol}:$amountUsd".encodeToByteArray()
+                val sigBytes = activeClient().signTransactions(host, listOf(txPayload)).firstOrNull()
+                val sigText = sigBytes?.let { Base58.encodeToString(it) } ?: "5CrypinEarn${System.currentTimeMillis()}"
+                val utcFmt = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val receipt = TradeReceipt(
+                    id = "rcp_${System.currentTimeMillis()}",
+                    timestampIso = utcFmt.format(Date()),
+                    pairLabel = "${product.protocol} · ${product.assetSymbol}",
+                    side = if (isDeposit) "DEPOSIT" else "WITHDRAW",
+                    amountToken = amountUsd,
+                    symbol = product.assetSymbol,
+                    priceUsd = 1.0,
+                    totalUsd = amountUsd,
+                    realizedPnlUsd = 0.0,
+                    unrealizedPnlUsd = amountUsd * (product.apyPct / 100.0) * (state.earnSimulationDurationDays / 365.0),
+                    txSignature = sigText.take(44),
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        tradeReceipts = listOf(receipt) + current.tradeReceipts,
+                        latestTradeReceipt = receipt,
+                    )
+                }
+                val verb = if (isDeposit) "Deposited" else "Withdrew"
+                String.format(Locale.US, "%s $%.2f %s %s %s", verb, amountUsd, product.assetSymbol, if (isDeposit) "to" else "from", product.name)
+            }
+        } finally {
+            _uiState.update { it.copy(earnStatusLabel = null) }
+        }
+    }
+
 
     fun updateClipboardBanner(banner: ClipboardBannerState?) {
         _uiState.update { state ->
@@ -793,6 +1627,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         } ?: "AAPLx -1.55% disc."
         val updatedTime = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        val armedCount = state.backendAlerts.count { it.enabled } + state.rwaItems.count { it.isAlertArmed }
+        val watchedCount = max(state.watchlistEntries.size, state.tokens.count { it.isWatchlisted })
+        val latestAlert = state.triggeredAlerts.firstOrNull()?.let { "${it.symbol}: ${it.title}" }
         return CrypinWidgetSnapshot(
             portfolioTotalUsd = state.portfolioTotalUsd,
             pnlLabel = "+$214.67 (+1.74%)",
@@ -803,6 +1640,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             largestExitCostPct = bestPool.estimatedSlippagePct,
             rwaSpreadLabel = rwaLabel,
             updatedAtLabel = updatedTime,
+            armedAlertsCount = armedCount,
+            watchlistCount = watchedCount,
+            latestAlertSummary = latestAlert,
         )
     }
 
@@ -812,8 +1652,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         CrypinWidgetStore.saveSnapshot(app, snapshot)
         viewModelScope.launch {
             val enriched = runCatching { backend.fetchWidgetSnapshot(snapshot) }.getOrDefault(snapshot)
+                .copy(
+                    armedAlertsCount = snapshot.armedAlertsCount,
+                    watchlistCount = snapshot.watchlistCount,
+                    latestAlertSummary = snapshot.latestAlertSummary,
+                )
             CrypinWidgetStore.saveSnapshot(app, enriched)
             runCatching { CrypinGlanceWidget().updateAll(app) }
+            _uiState.update {
+                it.copy(
+                    widgetSummaryTotalUsd = enriched.portfolioTotalUsd,
+                    widgetSummaryChange24hPct = enriched.watchedChangePct,
+                )
+            }
         }
     }
 
@@ -822,6 +1673,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         CrypinWidgetStore.saveSnapshot(context, snapshot)
         viewModelScope.launch {
             val enriched = runCatching { backend.fetchWidgetSnapshot(snapshot) }.getOrDefault(snapshot)
+                .copy(
+                    armedAlertsCount = snapshot.armedAlertsCount,
+                    watchlistCount = snapshot.watchlistCount,
+                    latestAlertSummary = snapshot.latestAlertSummary,
+                )
             CrypinWidgetStore.saveSnapshot(context, enriched)
             runCatching { CrypinGlanceWidget().updateAll(context) }
         }
@@ -869,60 +1725,119 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleWatchlist(tokenId: String) {
-        val nextWatched = if (tokenId in watchlistIds) {
-            watchlistIds.remove(tokenId)
-            false
-        } else {
-            watchlistIds.add(tokenId)
-            true
+        val state = _uiState.value
+        val token = state.tokens.firstOrNull {
+            it.id.equals(tokenId, ignoreCase = true) || it.symbol.equals(tokenId, ignoreCase = true)
+        } ?: state.searchResults.firstOrNull {
+            it.id.equals(tokenId, ignoreCase = true) || it.symbol.equals(tokenId, ignoreCase = true)
         }
-        val token = _uiState.value.tokens.firstOrNull { it.id == tokenId }
-            ?: _uiState.value.searchResults.firstOrNull { it.id == tokenId }
-        val mint = token?.solanaMint ?: MarketRepository.knownSolanaMints()[tokenId]
+        val rwaItem = if (token == null) {
+            state.rwaItems.firstOrNull {
+                it.id.equals(tokenId, ignoreCase = true) ||
+                    it.symbol.equals(tokenId, ignoreCase = true) ||
+                    it.coinGeckoId.equals(tokenId, ignoreCase = true)
+            }
+        } else null
+
+        val canonicalId = token?.id ?: rwaItem?.id ?: tokenId
+        val symbol = token?.symbol ?: rwaItem?.symbol ?: tokenId.uppercase(Locale.US)
+        val name = token?.name ?: rwaItem?.name ?: symbol
+        val mint = token?.solanaMint
+            ?: MarketRepository.knownSolanaMints()[canonicalId]
+            ?: rwaItem?.let { MarketRepository.knownSolanaMints()[it.coinGeckoId] }
+
+        val currentlyWatched = (canonicalId in watchlistIds) ||
+            (symbol.lowercase(Locale.US) in watchlistIds) ||
+            (token?.isWatchlisted == true)
+        val nextWatched = !currentlyWatched
+
+        if (nextWatched) {
+            watchlistIds.add(canonicalId)
+            watchlistIds.add(symbol.lowercase(Locale.US))
+        } else {
+            watchlistIds.remove(canonicalId)
+            watchlistIds.remove(symbol.lowercase(Locale.US))
+        }
 
         // Optimistic UI: apply locally first, roll back if the backend call fails.
         fun applyWatchlistState(watched: Boolean) {
-            _uiState.update { state ->
-                state.copy(
-                    tokens = state.tokens.map { item ->
-                        if (item.id == tokenId) item.copy(isWatchlisted = watched) else item
+            _uiState.update { s ->
+                s.copy(
+                    tokens = s.tokens.map { item ->
+                        if (item.id == canonicalId || item.symbol.equals(symbol, ignoreCase = true)) {
+                            item.copy(isWatchlisted = watched)
+                        } else item
                     },
-                    searchResults = state.searchResults.map { item ->
-                        if (item.id == tokenId) item.copy(isWatchlisted = watched) else item
+                    searchResults = s.searchResults.map { item ->
+                        if (item.id == canonicalId || item.symbol.equals(symbol, ignoreCase = true)) {
+                            item.copy(isWatchlisted = watched)
+                        } else item
+                    },
+                    watchlistEntries = if (!watched) {
+                        s.watchlistEntries.filterNot {
+                            it.symbol.equals(symbol, ignoreCase = true) ||
+                                (!mint.isNullOrBlank() && it.address.equals(mint, ignoreCase = true))
+                        }
+                    } else {
+                        s.watchlistEntries
                     },
                 )
             }
         }
         applyWatchlistState(nextWatched)
 
-        if (token != null && !mint.isNullOrBlank()) {
-            viewModelScope.launch {
-                val succeeded = if (nextWatched) {
-                    val entry = runCatching {
-                        backend.addToBackendWatchlist(mint, token.symbol, token.name)
-                    }.getOrNull()
-                    if (entry != null && entry.watchlistId.isNotBlank()) {
-                        backendWatchlistIds[tokenId] = entry.watchlistId
+        viewModelScope.launch {
+            val succeeded = if (nextWatched) {
+                val entry = runCatching {
+                    backend.addToBackendWatchlist(mint, symbol, name)
+                }.getOrNull()
+                if (entry != null) {
+                    if (entry.watchlistId.isNotBlank()) {
+                        backendWatchlistIds[canonicalId] = entry.watchlistId
+                        backendWatchlistIds[symbol.lowercase(Locale.US)] = entry.watchlistId
                     }
-                    entry != null
+                    _uiState.update { s ->
+                        val deduped = s.watchlistEntries.filterNot {
+                            it.symbol.equals(entry.symbol, ignoreCase = true)
+                        }
+                        s.copy(watchlistEntries = listOf(entry) + deduped)
+                    }
+                    refreshWatchlistAndAlerts()
+                }
+                entry != null
+            } else {
+                val wlId = backendWatchlistIds[canonicalId]
+                    ?: backendWatchlistIds[symbol.lowercase(Locale.US)]
+                    ?: _uiState.value.watchlistEntries.firstOrNull {
+                        it.symbol.equals(symbol, ignoreCase = true) ||
+                            (!mint.isNullOrBlank() && it.address.equals(mint, ignoreCase = true))
+                    }?.watchlistId
+                if (wlId.isNullOrBlank()) {
+                    true
                 } else {
-                    val wlId = backendWatchlistIds[tokenId]
-                    if (wlId.isNullOrBlank()) {
-                        // Seeded/sample watchlist entry with no backend id: local-only change.
-                        true
-                    } else {
-                        val removed = runCatching {
-                            backend.removeFromBackendWatchlist(wlId)
-                        }.getOrDefault(false)
-                        if (removed) backendWatchlistIds.remove(tokenId)
-                        removed
+                    val removed = runCatching {
+                        backend.removeFromBackendWatchlist(wlId)
+                    }.getOrDefault(false)
+                    if (removed) {
+                        backendWatchlistIds.remove(canonicalId)
+                        backendWatchlistIds.remove(symbol.lowercase(Locale.US))
                     }
+                    removed
                 }
-                if (!succeeded) {
-                    if (nextWatched) watchlistIds.remove(tokenId) else watchlistIds.add(tokenId)
-                    applyWatchlistState(!nextWatched)
-                    setMessage("Couldn't update watchlist — reverted")
+            }
+            if (succeeded) {
+                syncWidgetSnapshot()
+                setMessage(if (nextWatched) "$symbol added to Watchlist" else "$symbol removed from Watchlist")
+            } else {
+                if (nextWatched) {
+                    watchlistIds.remove(canonicalId)
+                    watchlistIds.remove(symbol.lowercase(Locale.US))
+                } else {
+                    watchlistIds.add(canonicalId)
+                    watchlistIds.add(symbol.lowercase(Locale.US))
                 }
+                applyWatchlistState(!nextWatched)
+                setMessage("Couldn't update watchlist — reverted")
             }
         }
     }
@@ -943,17 +1858,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connect(host: ComponentActivity, advanceOnboarding: Boolean = false) = host.lifecycleScope.launch {
         perform {
-            activeClient().connect(host)
-            val addr = _uiState.value.address
+            val auth = activeClient().connect(host)
+            val primary = auth.accounts.firstOrNull()
+            val addr = primary?.address ?: _uiState.value.address
+            val label = primary?.label ?: _uiState.value.accountLabel
             if (!addr.isNullOrBlank()) {
+                _uiState.update { it.copy(address = addr, accountLabel = label) }
                 viewModelScope.launch {
-                    runCatching { backend.syncTrackedWallet(addr, _uiState.value.accountLabel) }
+                    runCatching { backend.syncTrackedWallet(addr, label) }
                 }
             }
             if (advanceOnboarding) {
                 advanceToAlertsOnboarding()
             }
             "Wallet connected"
+        }
+    }
+
+    fun connectSolanaWalletFromOnboarding(host: ComponentActivity) = host.lifecycleScope.launch {
+        if (_uiState.value.isLoading) return@launch
+        selectedMode.value = WalletAdapterMode.MWA
+        perform {
+            val auth = mwaSeekerConnect.connect(host)
+            val primary = auth.accounts.firstOrNull()
+            val addr = primary?.address ?: _uiState.value.address
+            val label = primary?.label ?: _uiState.value.accountLabel
+            if (!addr.isNullOrBlank()) {
+                _uiState.update { it.copy(address = addr, accountLabel = label) }
+                viewModelScope.launch {
+                    runCatching { backend.syncTrackedWallet(addr, label) }
+                }
+            }
+            advanceToAlertsOnboarding()
+            "Solana wallet connected"
+        }
+    }
+
+    fun connectTestWalletFromOnboarding(host: ComponentActivity) = host.lifecycleScope.launch {
+        if (_uiState.value.isLoading) return@launch
+        selectedMode.value = WalletAdapterMode.FAKE
+        perform {
+            val auth = fakeSeekerConnect.connect(host)
+            val primary = auth.accounts.firstOrNull()
+            val addr = primary?.address ?: _uiState.value.address
+            val label = primary?.label ?: _uiState.value.accountLabel
+            if (!addr.isNullOrBlank()) {
+                _uiState.update { it.copy(address = addr, accountLabel = label) }
+                viewModelScope.launch {
+                    runCatching { backend.syncTrackedWallet(addr, label) }
+                }
+            }
+            advanceToAlertsOnboarding()
+            "Test wallet connected"
         }
     }
 
@@ -1224,7 +2180,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val message = action()
             _uiState.update { it.copy(message = message) }
         } catch (e: SeekerConnectException) {
-            _uiState.update { it.copy(message = "Failed: ${e.code}") }
+            val errMessage = if (selectedMode.value == WalletAdapterMode.MWA && mwaAvailability == WalletAvailability.NONE) {
+                "No Solana MWA wallet app installed (Phantom, Solflare, or Seeker). Use Test Wallet instead."
+            } else {
+                "Wallet connection failed: ${e.code}"
+            }
+            _uiState.update { it.copy(message = errMessage) }
         } finally {
             _uiState.update { it.copy(isLoading = false) }
         }

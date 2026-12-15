@@ -28,10 +28,13 @@ object CrypinNotificationHelper {
     const val EXTRA_ACTION_TYPE = "crypin_extra_action_type"
     const val EXTRA_TOKEN_ID = "crypin_extra_token_id"
     const val EXTRA_TOKEN_ADDRESS = "crypin_extra_token_address"
+    const val EXTRA_RULE_ID = "crypin_extra_rule_id"
 
     const val ACTION_EXIT_TOKEN = "exit_token"
     const val ACTION_RWA_TRADE = "rwa_trade"
     const val ACTION_SMART_MONEY = "smart_money"
+    const val ACTION_VIEW_TOKEN = "view_token"
+    const val ACTION_OPEN_ALERTS = "open_alerts"
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -41,7 +44,7 @@ object CrypinNotificationHelper {
                 "Crypin Guard & Market Alerts",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Holder Guard authority and liquidity alerts, RWA divergence alarms, and market signals."
+                description = "Holder Guard authority and liquidity alerts, price triggers, RWA spreads, and market signals."
             }
             manager.createNotificationChannel(channel)
         }
@@ -53,6 +56,74 @@ object CrypinNotificationHelper {
             context,
             Manifest.permission.POST_NOTIFICATIONS,
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun postAlertRuleTriggeredNotification(
+        context: Context,
+        title: String,
+        body: String,
+        tokenId: String,
+        tokenAddress: String,
+        ruleId: String,
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        ensureChannel(context)
+
+        val resolvedTokenId = tokenId.ifBlank { tokenAddress.ifBlank { "solana" } }
+
+        val viewIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_ACTION_TYPE, ACTION_VIEW_TOKEN)
+            putExtra(EXTRA_TOKEN_ID, resolvedTokenId)
+            putExtra(EXTRA_TOKEN_ADDRESS, tokenAddress)
+            putExtra(EXTRA_RULE_ID, ruleId)
+        }
+        val viewPendingIntent = PendingIntent.getActivity(
+            context,
+            ("view_$ruleId").hashCode(),
+            viewIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val exitIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_ACTION_TYPE, ACTION_EXIT_TOKEN)
+            putExtra(EXTRA_TOKEN_ID, resolvedTokenId)
+            putExtra(EXTRA_TOKEN_ADDRESS, tokenAddress)
+            putExtra(EXTRA_RULE_ID, ruleId)
+        }
+        val exitPendingIntent = PendingIntent.getActivity(
+            context,
+            ("exit_$ruleId").hashCode(),
+            exitIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher_round)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(viewPendingIntent)
+            .addAction(0, "View Token", viewPendingIntent)
+            .addAction(0, "Swap / Exit", exitPendingIntent)
+            .build()
+
+        notifySafely(context, ("rule_$ruleId").hashCode(), notification)
+        return true
+    }
+
+    fun postTestAlertNotification(context: Context): Boolean {
+        return postAlertRuleTriggeredNotification(
+            context = context,
+            title = "Crypin Alert Active",
+            body = "Native price, authority & liquidity alerts are armed. Tap to inspect SOL or open Swap.",
+            tokenId = "solana",
+            tokenAddress = "So11111111111111111111111111111111111111112",
+            ruleId = "test_${System.currentTimeMillis()}",
+        )
     }
 
     fun postHolderGuardAlert(context: Context, alert: HolderGuardAlert): Boolean {

@@ -3,6 +3,7 @@ import com.kotlin_template.ui.theme.KotlinTemplateTheme
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import com.kotlin_template.ui.components.AppIcon
 import com.kotlin_template.ui.components.EmptyState
 import com.kotlin_template.ui.components.AutosizeText

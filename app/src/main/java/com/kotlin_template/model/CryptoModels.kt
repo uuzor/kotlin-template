@@ -9,7 +9,22 @@ enum class AppScreen {
     INTELLIGENCE_HUB,
     TRADE_WIZARD,
     QR_SCANNER,
+    FUSE_RECEIVE,
+    FUSE_SEND_AMOUNT,
+    FUSE_REVIEW,
+    FUSE_SETTINGS,
+    FUSE_TOKEN_SELECT,
+    FUSE_TOKEN_DETAILS,
+    FUSE_SWAP,
+    FUSE_SWAP_CONFIRM,
+    FUSE_EARN,
+    FUSE_EARN_DETAIL,
+    FUSE_STOCK_LIST,
+    FUSE_HISTORY,
+    FUSE_ALERTS,
+    FUSE_SPEND_GUARD,
 }
+
 
 enum class MainTab {
     DASHBOARD,
@@ -53,6 +68,47 @@ enum class MarketFilter {
     ALL,
     RWA,
 }
+
+enum class WalletHoldingFilter(val label: String) {
+    ALL("All"),
+    WATCHLIST("Watchlist"),
+    CRYPTO("Crypto"),
+    STOCKS("Stocks"),
+    GAINERS("Gainers"),
+}
+
+enum class AlertRuleType(
+    val apiType: String,
+    val label: String,
+    val requiresThreshold: Boolean,
+    val thresholdHint: String,
+    val unitSuffix: String,
+) {
+    PRICE_ABOVE("price_above", "Price Above", true, "Target USD price", "$"),
+    PRICE_BELOW("price_below", "Price Below", true, "Target USD price", "$"),
+    LIQUIDITY_DROP_PCT("liquidity_drop_pct", "Liquidity Drop %", true, "Drop percentage", "%"),
+    LIQUIDITY_BELOW_USD("liquidity_below_usd", "Liquidity Below $", true, "Minimum pool USD", "$"),
+    HOLDER_SHARE_ABOVE("holder_share_above", "Top-10 Share Above %", true, "Concentration %", "%"),
+    MINT_AUTHORITY_CHANGE("mint_authority_change", "Mint Authority Change", false, "", ""),
+    FREEZE_AUTHORITY_CHANGE("freeze_authority_change", "Freeze Authority Change", false, "", "");
+
+    companion object {
+        fun fromApiType(apiType: String): AlertRuleType =
+            entries.firstOrNull { it.apiType.equals(apiType, ignoreCase = true) } ?: PRICE_ABOVE
+    }
+}
+
+data class TriggeredAlertEvent(
+    val id: String,
+    val ruleId: String,
+    val symbol: String,
+    val address: String,
+    val ruleType: String,
+    val title: String,
+    val detail: String,
+    val triggeredAtLabel: String,
+    val timestampMs: Long,
+)
 
 enum class Timeframe(val label: String) {
     H4("4H"),
@@ -261,6 +317,7 @@ data class TradeReceipt(
 data class SolanaPayUriData(
     val raw: String,
     val addressOrMint: String,
+    val recipientAddress: String? = null,
     val amountToken: Double? = null,
     val splTokenMint: String? = null,
     val label: String? = null,
@@ -273,3 +330,48 @@ data class ClipboardBannerState(
     val isWrongNetworkAddress: Boolean,
     val dismissed: Boolean = false,
 )
+
+data class SwapSafetyCheck(
+    val priceImpactPct: Double,
+    val poolLiquidityUsd: Double,
+    val verdict: SwapSafetyVerdict,
+    val reasons: List<String>,
+    val poolName: String = "",
+)
+
+enum class SwapSafetyVerdict(val label: String, val level: String) {
+    OK("Safe", "ok"),
+    CAUTION("Caution", "caution"),
+    HIGH_RISK("High Risk", "high_risk"),
+}
+
+data class EarnProduct(
+    val id: String,
+    val name: String,
+    val protocol: String,
+    val apyPct: Double,
+    val poolLiquidityUsd: Double,
+    val volume24hUsd: Double,
+    val assetSymbol: String,
+    val description: String,
+)
+
+data class EarnPoolTelemetry(
+    val productId: String = "kamino_usdc",
+    val poolLabel: String = "Kamino USDC Yield",
+    val supplyApyPct: Double = 4.50,
+    val borrowApyPct: Double = 6.00,
+    val totalSupplyUsd: Double = 85_128_765.0,
+    val totalBorrowUsd: Double = 78_169_925.0,
+    val utilizationPct: Double = 91.8,
+    val coingeckoPoolLiquidityUsd: Double = 185_000_000.0,
+    val coingeckoVolume24hUsd: Double = 28_000_000.0,
+    val deepestPoolName: String = "KMNO / USDC",
+    val kmnoPriceUsd: Double = 0.0,
+    val usdcPriceUsd: Double = 1.0,
+    val chartSeriesByTimeframe: Map<String, List<PricePoint>> = emptyMap(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val attribution: String = "Data by CoinGecko API",
+)
+

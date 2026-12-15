@@ -363,4 +363,18 @@ object MarketRepository {
             }
         }
     }
+
+    fun defaultEarnProducts(): List<EarnProduct> = listOf(
+        EarnProduct(
+            id = "kamino_usdc",
+            name = "Lending Yield",
+            protocol = "Kamino",
+            apyPct = 4.50,
+            poolLiquidityUsd = 85_128_765.0,
+            volume24hUsd = 28_000_000.0,
+            assetSymbol = "USDC",
+            description = "Kamino is a money markets protocol for trading, borrowing, and lending assets. Deposit your USDC to earn real yield from Solana lending pools.",
+        ),
+    )
 }
+

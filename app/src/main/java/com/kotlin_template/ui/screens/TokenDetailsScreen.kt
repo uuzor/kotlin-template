@@ -112,6 +112,7 @@ import com.kotlin_template.ui.components.CrypinBackdrop
 import com.kotlin_template.ui.components.DataAttributionFooter
 import com.kotlin_template.ui.components.ExitPlannerSheet
 import com.kotlin_template.ui.components.HolderGuardSheet
+import com.kotlin_template.ui.components.SplitDecimalPrice
 import com.kotlin_template.ui.components.TokenBadge
 import com.kotlin_template.ui.components.formatCompactSupply
 import com.kotlin_template.ui.components.formatCompactUsd

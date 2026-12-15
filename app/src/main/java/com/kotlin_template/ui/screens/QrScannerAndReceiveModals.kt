@@ -89,8 +89,10 @@ import java.util.Locale
 @Composable
 fun QrScannerScreen(
     tokens: List<TokenMarketInfo>,
+    isPayMode: Boolean = false,
     onBack: () -> Unit,
     onInspectScannedToken: (SolanaPayUriData) -> Unit,
+    onPayWithQr: (SolanaPayUriData) -> Unit = onInspectScannedToken,
 ) {
     BackHandler { onBack() }
 
@@ -114,7 +116,11 @@ fun QrScannerScreen(
     fun handleQrPayload(raw: String) {
         if (scannedRaw == raw) return
         scannedRaw = raw
-        parsedUri = SolanaAddressParser.parseInput(raw)
+        val parsed = SolanaAddressParser.parseInput(raw)
+        parsedUri = parsed
+        if (isPayMode && parsed != null && !parsed.isInvalidEthereumAddress) {
+            onPayWithQr(parsed)
+        }
     }
 
     CrypinBackdrop(modifier = Modifier.testTag("qr_scanner_screen")) {
@@ -143,7 +149,7 @@ fun QrScannerScreen(
                     testTag = "qr_back_button",
                 )
                 Text(
-                    text = stringResource(R.string.qr_scanner_title),
+                    text = if (isPayMode) "Scan to Pay" else stringResource(R.string.qr_scanner_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -311,7 +317,9 @@ fun QrScannerScreen(
                         }
                         if (!data.isInvalidEthereumAddress) {
                             Button(
-                                onClick = { onInspectScannedToken(data) },
+                                onClick = {
+                                    if (isPayMode) onPayWithQr(data) else onInspectScannedToken(data)
+                                },
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -324,7 +332,9 @@ fun QrScannerScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
-                                Text(stringResource(R.string.qr_open_safety_check))
+                                Text(
+                                    if (isPayMode) "Continue to Pay" else stringResource(R.string.qr_open_safety_check),
+                                )
                             }
                         }
                     }

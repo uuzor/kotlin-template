@@ -64,6 +64,7 @@ object SolanaAddressParser {
                 return SolanaPayUriData(
                     raw = text,
                     addressOrMint = splMint?.takeIf { it.isNotBlank() } ?: ssp,
+                    recipientAddress = ssp,
                     amountToken = amount,
                     splTokenMint = splMint,
                     label = label,
@@ -76,6 +77,7 @@ object SolanaAddressParser {
         return SolanaPayUriData(
             raw = text,
             addressOrMint = base58Match.value,
+            recipientAddress = base58Match.value,
         )
     }
 

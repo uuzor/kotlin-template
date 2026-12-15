@@ -54,6 +54,9 @@ data class CrypinWidgetSnapshot(
     val largestExitCostPct: Double,
     val rwaSpreadLabel: String,
     val updatedAtLabel: String,
+    val armedAlertsCount: Int = 0,
+    val watchlistCount: Int = 0,
+    val latestAlertSummary: String? = null,
 )
 
 object CrypinWidgetStore {
@@ -67,6 +70,9 @@ object CrypinWidgetStore {
     private const val KEY_EXIT_COST = "exit_cost"
     private const val KEY_RWA_SPREAD = "rwa_spread"
     private const val KEY_UPDATED = "updated_at"
+    private const val KEY_ALERTS_COUNT = "armed_alerts_count"
+    private const val KEY_WATCHLIST_COUNT = "watchlist_count"
+    private const val KEY_LATEST_ALERT = "latest_alert_summary"
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -82,6 +88,9 @@ object CrypinWidgetStore {
             .putString(KEY_EXIT_COST, snapshot.largestExitCostPct.toString())
             .putString(KEY_RWA_SPREAD, snapshot.rwaSpreadLabel)
             .putString(KEY_UPDATED, snapshot.updatedAtLabel)
+            .putInt(KEY_ALERTS_COUNT, snapshot.armedAlertsCount)
+            .putInt(KEY_WATCHLIST_COUNT, snapshot.watchlistCount)
+            .putString(KEY_LATEST_ALERT, snapshot.latestAlertSummary)
             .apply()
     }
 
@@ -97,6 +106,9 @@ object CrypinWidgetStore {
             largestExitCostPct = p.getString(KEY_EXIT_COST, null)?.toDoubleOrNull() ?: 0.14,
             rwaSpreadLabel = p.getString(KEY_RWA_SPREAD, null) ?: "AAPLx -1.55% disc.",
             updatedAtLabel = p.getString(KEY_UPDATED, null) ?: "Live",
+            armedAlertsCount = p.getInt(KEY_ALERTS_COUNT, 0),
+            watchlistCount = p.getInt(KEY_WATCHLIST_COUNT, 3),
+            latestAlertSummary = p.getString(KEY_LATEST_ALERT, null),
         )
     }
 
@@ -132,6 +144,9 @@ private fun CrypinGlanceContent(snapshot: CrypinWidgetSnapshot) {
 
     val changeColor = if (snapshot.watchedChangePct >= 0) emerald else coral
     val changeArrow = if (snapshot.watchedChangePct >= 0) "↗" else "↘"
+    val alertPillText = snapshot.latestAlertSummary?.takeIf { it.isNotBlank() }?.let { "🔔 $it" }
+        ?: "🔔 ${snapshot.armedAlertsCount} alerts armed · ${snapshot.watchlistCount} watched"
+    val alertPillColor = if (!snapshot.latestAlertSummary.isNullOrBlank()) emerald else muted
 
     Box(
         modifier = GlanceModifier
@@ -171,7 +186,7 @@ private fun CrypinGlanceContent(snapshot: CrypinWidgetSnapshot) {
                 }
             }
 
-            Spacer(modifier = GlanceModifier.height(10.dp))
+            Spacer(modifier = GlanceModifier.height(8.dp))
 
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Column(
@@ -218,7 +233,24 @@ private fun CrypinGlanceContent(snapshot: CrypinWidgetSnapshot) {
                     )
                 }
             }
+
             Spacer(modifier = GlanceModifier.height(6.dp))
+
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .background(cardBg)
+                    .cornerRadius(10.dp)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = alertPillText,
+                    style = TextStyle(color = alertPillColor, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.height(4.dp))
             Text(
                 text = TailBriefApiService.DEFAULT_ATTRIBUTION,
                 style = TextStyle(color = muted, fontSize = 9.sp),
@@ -238,7 +270,19 @@ class RefreshWidgetAction : ActionCallback {
                 val service = TailBriefApiService(context)
                 val current = CrypinWidgetStore.readSnapshot(context)
                 val updated = service.fetchWidgetSnapshot(current)
-                CrypinWidgetStore.saveSnapshot(context, updated)
+                val alertsCount = runCatching {
+                    service.fetchBackendAlerts().count { it.enabled }
+                }.getOrDefault(current.armedAlertsCount)
+                val watchedCount = runCatching {
+                    service.fetchBackendWatchlist("price").size
+                }.getOrDefault(current.watchlistCount)
+                CrypinWidgetStore.saveSnapshot(
+                    context,
+                    updated.copy(
+                        armedAlertsCount = alertsCount,
+                        watchlistCount = watchedCount,
+                    ),
+                )
             }
         }
         CrypinGlanceWidget().updateAll(context)
