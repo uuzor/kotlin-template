@@ -61,18 +61,42 @@ jobs:
       # AGP resolves its own.
       - name: Install Android SDK platform 37
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
-          echo "Using sdkmanager at $SDKMANAGER (SDK root: $SDK_ROOT)"
-          {
-            echo "ANDROID_HOME=$SDK_ROOT"
-            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          # Locate the preinstalled SDK / sdkmanager across runner layouts.
+          SDK_ROOT=""
+          for base in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "/usr/local/lib/android/sdk" "/opt/android-sdk" "$HOME/Android/Sdk"; do
+            if [ -n "$base" ] && [ -d "$base/cmdline-tools" ]; then SDK_ROOT="$base"; break; fi
+          done
+          SDKMANAGER=""
+          if [ -n "$SDK_ROOT" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | sort | tail -1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager || true)"; fi
+          echo "::warning::SDK_ROOT=${SDK_ROOT:-none} SDKMANAGER=${SDKMANAGER:-not-found} ANDROID_HOME=${ANDROID_HOME:-unset}"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found on this runner"
+            exit 1
+          fi
+          "$SDKMANAGER" --version || true
+          if [ -n "$SDK_ROOT" ]; then
+            {
+              echo "ANDROID_HOME=$SDK_ROOT"
+              echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            } >> "$GITHUB_ENV"
             echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
             echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          } >> "$GITHUB_ENV"
+          fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-37"
-          "$SDKMANAGER" "build-tools;37.0.0" || echo "::warning::build-tools;37.0.0 unavailable, letting AGP resolve Build Tools"
+          # API 37 may only be published to the canary channel on some images;
+          # fall back to it, and let AGP auto-download as a last resort.
+          if ! "$SDKMANAGER" "platforms;android-37"; then
+            echo "::warning::platforms;android-37 not on the stable channel; retrying with --channel=3 (canary)"
+            "$SDKMANAGER" --channel=3 "platforms;android-37" \
+              || echo "::error::platforms;android-37 install failed (stable and canary); AGP auto-download will be the last resort"
+          fi
+          "$SDKMANAGER" "build-tools;37.0.0" \
+            || "$SDKMANAGER" --channel=3 "build-tools;37.0.0" \
+            || echo "::warning::build-tools;37.0.0 unavailable, letting AGP resolve Build Tools"
+          ls "${SDK_ROOT:-.}/platforms" || true
 
       # The secrets Gradle plugin reads app/.env (falling back to
       # app/.env.example); neither is committed, so seed both from the tracked
